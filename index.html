@@ -168,7 +168,7 @@
             <span class="text-slate-300">Eff 3.88%</span>
           </div>
           <div class="font-mono font-bold text-white text-sm mt-0.5">3.75%–4.00%</div>
-          <div class="text-[9px] font-mono text-slate-500 truncate">Next FOMC: Dec 16, 2026</div>
+          <div class="text-[9px] font-mono text-slate-500 truncate">Next FOMC: Dec 9, 2026</div>
         </div>
 
         <!-- India Import Duty Stack -->
@@ -1572,12 +1572,18 @@
       if (D.dxySma) setTile('ticker-dxy', null, `200D SMA: ${D.dxySma.toFixed(2)}`);
       const fed = document.querySelectorAll('header .grid > div')[4];
       if (fed && D.tgt) { fed.children[1].textContent = D.tgt; fed.children[0].children[1].textContent = `Eff ${D.effr.toFixed(2)}%`; }
+      const ev = D.events || {};
+      if (fed && ev.fomc) {
+        const days = Math.ceil((new Date(ev.fomc.decision) - new Date(new Date().toISOString().slice(0, 10))) / 864e5);
+        fed.lastElementChild.textContent = `Next FOMC: ${ev.fomc.decision} (${days}d)` + (ev.cpi ? ` · CPI ${ev.cpi}` : '');
+        fed.title = `Fed blackout ${ev.fomc.blackoutFrom} to ${ev.fomc.blackoutTo}: officials stay quiet, so speaker scores go stale.` + (ev.nfp ? ` Next jobs report: ${ev.nfp}.` : '');
+      }
       D.ind.forEach((u) => {
         const cur = state.indicators.find((i) => i.id === u.id);
         if (cur) Object.assign(cur, u); else state.indicators.push(Object.assign({ pillar: 'US_MACRO', name: u.id }, u));
       });
-      if (!tagged) { state.indicators.forEach((i) => { if (MANUAL.includes(i.id)) i.name += ' (manual)'; }); tagged = true; }
-      D.speakers.forEach((u) => { const s = state.fedSpeakers.find((x) => x.id === u.id); if (s) { s.score = u.score; s.quote = '“' + u.quote + '”'; } });
+      { const live = new Set(D.ind.map((x) => x.id)); state.indicators.forEach((i) => { if (MANUAL.includes(i.id) && !live.has(i.id) && !/manual/.test(i.name)) i.name += ' (manual)'; }); }
+      D.speakers.forEach((u) => { const s = state.fedSpeakers.find((x) => x.id === u.id); if (s) { s.score = u.score; s.quote = '“' + u.quote + '” (' + u.date + ')'; } });
       if (trajectoryChart && D.monthly.length) {
         trajectoryChart.data.labels = D.monthly.map((m) => m.l);
         trajectoryChart.data.datasets[0].data = D.monthly.map((m) => m.xau);
