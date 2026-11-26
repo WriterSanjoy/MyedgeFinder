@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Gold Entry Dashboard</title>
+<style>
+:root{--bg:#14110d;--card:#1e1a14;--ink:#f1e9d8;--mute:#9a8f7a;--line:#342d22;--gold:#e0b44c;--up:#6fbf8b;--dn:#e07a5f;font-family:Georgia,"Times New Roman",serif}
+@media(prefers-color-scheme:light){:root{--bg:#f6f1e6;--card:#fffdf7;--ink:#2a2418;--mute:#7a6f58;--line:#e3d9c3;--gold:#9a6f00;--up:#2f7d4f;--dn:#b2472d}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);line-height:1.5}
+main{max-width:1100px;margin:0 auto;padding:20px 16px 60px}
+h1{font-size:1.5rem;margin:0}h2{font-size:1.05rem;margin:0 0 10px}
+.sub{color:var(--mute);font-size:.85rem}
+.grid{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));margin-top:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:16px;overflow-x:auto}
+.hero{display:flex;gap:24px;align-items:center;flex-wrap:wrap}
+.score{font-size:5rem;line-height:1;color:var(--gold);font-weight:700}
+.bar{height:10px;border-radius:5px;background:linear-gradient(90deg,var(--dn),var(--gold),var(--up));position:relative;margin:10px 0;min-width:220px}
+.bar i{position:absolute;top:-4px;width:4px;height:18px;background:var(--ink);border-radius:2px}
+table{width:100%;border-collapse:collapse;font-size:.88rem}td,th{padding:6px 4px;border-bottom:1px solid var(--line);text-align:left}
+.up{color:var(--up)}.dn{color:var(--dn)}.m{font-variant-numeric:tabular-nums;font-family:ui-monospace,Menlo,monospace}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:10px}.kpis div{font-size:.8rem;color:var(--mute)}.kpis b{display:block;font-size:1.15rem;color:var(--ink)}
+label{display:block;font-size:.85rem;margin:8px 0 2px;color:var(--mute)}input[type=number]{width:90px;background:var(--bg);color:var(--ink);border:1px solid var(--line);padding:4px;border-radius:4px}
+input[type=range]{width:100%;accent-color:var(--gold)}
+a{color:inherit}li{margin:6px 0;font-size:.88rem}ul{padding-left:18px;margin:0}
+button{background:var(--gold);border:0;border-radius:4px;padding:6px 12px;cursor:pointer;font:inherit}
+#err{color:var(--dn)}
+</style></head><body><main>
+<h1>Gold entry dashboard</h1>
+<div class="sub">Live feeds, refreshed every 60 s. <span id="stamp">loading…</span> <button id="rf">Refresh now</button> <span id="err"></span></div>
+
+<div class="card hero" style="margin-top:14px">
+ <div><div class="score m" id="score">–</div><div class="sub">Entry score (0–100)</div></div>
+ <div style="flex:1;min-width:240px"><h2 id="verdict"></h2><div class="bar"><i id="pin" style="left:50%"></i></div>
+ <div class="sub">Weighted blend of the signals below. A timing aid, not advice: confirm with your own plan and risk limits.</div></div>
+</div>
+
+<div class="grid">
+ <div class="card"><h2>Market snapshot</h2><div class="kpis" id="kpis"></div><svg id="spark" viewBox="0 0 300 60" width="100%" height="60" style="margin-top:10px"></svg></div>
+ <div class="card"><h2>India price calculator</h2>
+  <div class="kpis" id="inr"></div>
+  <label>Import duty % <input type="number" id="duty" value="6" step="0.5"> GST % <input type="number" id="gst" value="3" step="0.5"> Local premium ₹/10g <input type="number" id="prem" value="0" step="50"></label>
+  <div class="sub">Duty/GST are editable; confirm the current import duty (it has changed with Union Budgets).</div></div>
+ <div class="card"><h2>Scenario simulator</h2>
+  <label>XAU/USD change: <b id="l1">0%</b></label><input type="range" id="s1" min="-15" max="15" step="0.5" value="0">
+  <label>USD/INR change: <b id="l2">0%</b></label><input type="range" id="s2" min="-5" max="5" step="0.25" value="0">
+  <label>Import duty % in scenario: <b id="l3">6%</b></label><input type="range" id="s3" min="0" max="15" step="0.5" value="6">
+  <div class="kpis" id="sim" style="margin-top:10px"></div></div>
+</div>
+
+<div class="grid">
+ <div class="card" style="grid-column:1/-1"><h2>Indicators</h2><table><thead><tr><th>Indicator</th><th>Value</th><th>Reading</th><th>Bias</th></tr></thead><tbody id="sig"></tbody></table></div>
+ <div class="card"><h2>Institutional positioning (CFTC COT)</h2><div id="cot" class="sub"></div></div>
+ <div class="card"><h2>Seasonality: avg monthly gold return, 10y</h2><svg id="sea" viewBox="0 0 300 100" width="100%"></svg></div>
+ <div class="card"><h2>Fed and gold headlines</h2><ul id="news"></ul></div>
+</div>
+</main>
+<script>
+const $=id=>document.getElementById(id), f=(x,d=0)=>x==null?"–":Number(x).toLocaleString("en-IN",{maximumFractionDigits:d,minimumFractionDigits:d});
+let D=null;
+const inrPer10g=(xau,fx,duty,gst,prem)=>xau*fx/31.1035*10*(1+duty/100)*(1+gst/100)+prem;
+function line(svg,a){const mn=Math.min(...a),mx=Math.max(...a);svg.innerHTML=`<polyline fill="none" stroke="var(--gold)" stroke-width="1.5" points="${a.map((v,i)=>`${i/(a.length-1)*300},${58-(v-mn)/(mx-mn||1)*54}`).join(" ")}"/>`}
+function calc(){if(!D)return;const m=D.mkt,d=+$("duty").value,g=+$("gst").value,p=+$("prem").value;
+ const intl=m.xau*m.usdinr/31.1035*10, tot=inrPer10g(m.xau,m.usdinr,d,g,p);
+ $("inr").innerHTML=`<div>Parity (no duty)<b class="m">₹${f(intl)}</b></div><div>Est. retail 10g, 24k<b class="m">₹${f(tot)}</b></div><div>Per gram<b class="m">₹${f(tot/10)}</b></div><div>GOLDBEES ETF<b class="m">₹${f(m.goldbees,2)}</b></div>`;
+ const x=m.xau*(1+$("s1").value/100),fx=m.usdinr*(1+$("s2").value/100),sd=+$("s3").value,sp=inrPer10g(x,fx,sd,g,p);
+ $("l1").textContent=$("s1").value+"%";$("l2").textContent=$("s2").value+"%";$("l3").textContent=sd+"%";
+ $("sim").innerHTML=`<div>XAU/USD<b class="m">$${f(x,0)}</b></div><div>USD/INR<b class="m">${f(fx,2)}</b></div><div>Scenario 10g<b class="m">₹${f(sp)}</b></div><div>vs now<b class="m ${sp>=tot?"up":"dn"}">${sp>=tot?"+":""}${f((sp/tot-1)*100,2)}%</b></div>`}
+function render(){const m=D.mkt,c=x=>x>=0?"up":"dn";
+ $("score").textContent=D.score;$("verdict").textContent=D.verdict;$("pin").style.left=D.score+"%";
+ $("stamp").textContent="Updated "+new Date(D.ts).toLocaleTimeString();
+ $("kpis").innerHTML=`<div>XAU/USD<b class="m">$${f(m.xau,1)}</b><span class="${c(m.xauChg1d)}">${f(m.xauChg1d,2)}% 1d</span></div><div>USD/INR<b class="m">${f(m.usdinr,2)}</b></div><div>DXY<b class="m">${f(m.dxy,2)}</b></div><div>US 10Y<b class="m">${f(m.y10,2)}%</b></div><div>VIX<b class="m">${f(m.vix,1)}</b></div><div>Silver<b class="m">$${f(m.silver,2)}</b></div><div>S&amp;P 500<b class="m">${f(m.spx)}</b></div>`;
+ line($("spark"),m.spark);
+ $("sig").innerHTML=D.signals.map(s=>`<tr><td>${s.name}</td><td class="m">${s.value}</td><td>${s.read}</td><td class="${s.score>=0?"up":"dn"} m">${s.score>0?"▲":s.score<0?"▼":"–"} ${f(Math.abs(s.score),2)}</td></tr>`).join("")+(D.realYield?"":`<tr><td colspan="4" class="sub">Add a free FRED_API_KEY env var in Vercel to enable real yields.</td></tr>`);
+ $("cot").innerHTML=D.cot?`Report ${D.cot.date}. Managed-money net: <b class="m">${f(D.cot.net)}</b> contracts (prev ${f(D.cot.prev)}). Position sits at the <b>${f(D.cot.pct)}th percentile</b> of the last 3 years. Low = speculators already sold out; high = crowded.`:"COT feed unavailable.";
+ if(D.season){const mn=["J","F","M","A","M","J","J","A","S","O","N","D"],mx=Math.max(...D.season.map(Math.abs))||1,cur=new Date().getMonth();
+  $("sea").innerHTML=D.season.map((v,i)=>{const h=Math.abs(v)/mx*40;return `<rect x="${i*25+4}" y="${v>=0?50-h:50}" width="17" height="${h}" fill="${v>=0?"var(--up)":"var(--dn)"}" opacity="${i==cur?1:.55}"/><text x="${i*25+12}" y="95" font-size="9" text-anchor="middle" fill="var(--mute)">${mn[i]}</text>`}).join("")}
+ $("news").innerHTML=D.news.map(n=>`<li><span class="${n.s>0?"up":n.s<0?"dn":""}">${n.s>0?"▲":n.s<0?"▼":"•"}</span> <a href="${n.link}" target="_blank" rel="noopener">${n.title}</a></li>`).join("")||"No headlines.";
+ calc()}
+async function load(){try{const r=await fetch("/api/data");if(!r.ok)throw new Error(r.status);D=await r.json();$("err").textContent="";render()}catch(e){$("err").textContent="Feed error: "+e.message+". Retrying."}}
+["duty","gst","prem","s1","s2","s3"].forEach(i=>$(i).addEventListener("input",calc));
+$("rf").onclick=load;load();setInterval(load,60000);
+</script></body></html>
