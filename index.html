@@ -1543,59 +1543,269 @@
     });
   </script>
 <script>
-// ===== LIVE SYNC: replaces anchor values with live data from /api/edgefinder =====
+// ===== LIVE LAYER v2: gold/silver modes, entry scores, manual-input flags, local-rate check, alerts =====
 (function () {
-  const MANUAL = ['fomc_cut_prob', 'beige_book', 'global_etf', 'central_banks', 'retail_contrarian', 'india_duty_etf'];
   const $ = (id) => document.getElementById(id);
-  let tagged = false;
-  function tile(inputId) { const i = $(inputId); return i ? i.closest('.rounded-lg') : null; }
-  function setTile(inputId, top, bottom) {
-    const t = tile(inputId); if (!t) return;
+  const ls = { get(k, d) { try { const v = JSON.parse(localStorage.getItem(k)); return v == null ? d : v; } catch (e) { return d; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} } };
+  let M = location.hash === '#silver' ? 'silver' : 'gold';
+  const D = { gold: null, silver: null }, ovr = {}, ENTRY = {};
+  const UNIT = () => (M === 'silver' ? 1000 : 10), NM = () => (M === 'silver' ? 'Silver' : 'Gold');
+  const CALC = ls.get('ef_calc', { gold: { basis: 450, spread: 600 }, silver: { basis: 700, spread: 900 } });
+  const sgn = (x, d = 1) => (x >= 0 ? '+' : '') + Number(x).toFixed(d);
+  const fmt = (x, d = 0) => Number(x).toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
+  const svFull = (s) => String(s).replace(/XAU/g, 'XAG').replace(/GoldBees/gi, 'SilverBees').replace(/\bGOLD\b/g, 'SILVER').replace(/\bGold\b/g, 'Silver').replace(/\bgold\b/g, 'silver').replace(/\b10g\b/g, '1 kg').replace(/24K/g, '999');
+  const svDom = (s) => s.replace(/XAU/g, 'XAG').replace(/GoldBees/gi, 'SilverBees').replace(/Gold (EdgeFinder|ETF|Rout|Futures|Price|Landed|Signal)/g, 'Silver $1').replace(/MCX Gold/g, 'MCX Silver').replace(/INR Gold/g, 'INR Silver').replace(/\bGOLD\b/g, 'SILVER').replace(/\b10g\b/g, '1 kg').replace(/24K/g, '999');
+
+  // ---- manual inputs you feed yourself (each has a refresh interval, in days) ----
+  const MAN = [
+    { id: 'beige_book', shared: true, ttl: 45, label: 'Fed Beige Book tone', hint: 'e.g. Modest / Cooling', bench: 'Moderate growth' },
+    { id: 'global_etf', ttl: 7, label: { gold: 'Gold ETF flows (GLD/IAU)', silver: 'Silver ETF flows (SLV)' }, hint: 'e.g. -6.4t / wk', bench: 'Flow trend' },
+    { id: 'central_banks', goldOnly: true, ttl: 100, label: 'WGC central-bank net buying', hint: 'e.g. +238t / qtr', bench: '5Y avg ~200t / qtr' },
+    { id: 'retail_contrarian', ttl: 7, label: 'Retail sentiment (% bullish)', hint: 'e.g. 31% bullish', bench: 'Contrarian: <35% = buy' },
+    { id: 'india_duty_etf', ttl: 31, label: 'India demand: AMFI ETF inflows', hint: 'e.g. ₹1,420Cr inflow', bench: 'Monthly AMFI data' },
+  ];
+  const LIVE_IDS = ['tips_yield', 'dxy_index', 'fed_funds', 'us_core_pce', 'us_nfp', 'cot_net', 'cot_index', 'dist_200dma', 'weekly_rsi', 'seasonality_nov_feb', 'usd_inr_trend', 'fomc_cut_prob'];
+  const ageD = (u) => Math.floor((Date.now() - new Date(u + 'T00:00:00')) / 864e5);
+  function flagOf(ttl, upd) {
+    if (!upd) return { c: '🔴', t: 'Not set: placeholder in use', bad: true };
+    const a = ageD(upd);
+    if (a > ttl) return { c: '🔴', t: `Stale (${a}d old, refresh every ${ttl}d)`, bad: true };
+    if (a > ttl * 0.7) return { c: '🟡', t: `Due soon (${a}d old)`, bad: false };
+    return { c: '🟢', t: `Fresh (${a}d old)`, bad: false };
+  }
+  const manRec = (def, mt) => ls.get('ef_manual', {})[def.id + '|' + (def.shared ? 'all' : mt)];
+  const manFlag = (def, mt) => { const r = manRec(def, mt); return flagOf(def.ttl, r && r.updated); };
+  const landedFor = (mt) => (D[mt].xau / 31.1035) * state.usdinr * (mt === 'silver' ? 1000 : 10) * (1 + state.duty / 100);
+
+  function buildInds(mt) {
+    const d = D[mt];
+    const inds = JSON.parse(JSON.stringify(ANCHOR_INDICATORS)).filter((i) => !(mt === 'silver' && i.id === 'central_banks'));
+    inds.forEach((i) => {
+      if (LIVE_IDS.includes(i.id)) Object.assign(i, { reading: 'n/a', benchmark: 'feed unavailable', trend: 'FLAT', score: 0, logic: 'Live feed unavailable (check FRED_API_KEY and feed errors).' });
+      const def = MAN.find((x) => x.id === i.id); if (!def) return;
+      const rec = manRec(def, mt), fl = manFlag(def, mt);
+      i.name = (typeof def.label === 'object' ? def.label[mt] : def.label) + ' • manual ' + fl.c;
+      i.benchmark = def.bench;
+      if (rec) Object.assign(i, { reading: rec.reading, trend: 'FLAT', score: +rec.score, logic: `Manual input, updated ${rec.updated}. ${fl.t}.` });
+      else if (def.id === 'india_duty_etf') Object.assign(i, { reading: `${state.duty}% duty (AMFI inflow not set)`, trend: 'FLAT', score: state.duty >= 12 ? 1 : 0, logic: 'Duty lifts the landed-price floor; enter the AMFI inflow to refine.' });
+      else Object.assign(i, { reading: '— not set —', trend: 'FLAT', score: 0, logic: 'Manual input not set: enter it in the Manual inputs panel (scored neutral until then).' });
+    });
+    ((d && d.ind) || []).forEach((u0) => {
+      const u = Object.assign({}, u0);
+      if (mt === 'silver' && u.id !== 'news_tone') ['name', 'logic', 'benchmark', 'reading'].forEach((k) => { if (u[k]) u[k] = svFull(u[k]); });
+      const cur = inds.find((i) => i.id === u.id);
+      if (cur) Object.assign(cur, u); else inds.push(Object.assign({ pillar: 'US_MACRO', name: u.id }, u));
+    });
+    const lr = ls.get('ef_local', {})[mt];
+    if (lr && d && ageD(lr.updated) <= 3) {
+      const pr = (lr.v / landedFor(mt) - 1) * 100;
+      inds.push({ id: 'local_prem', pillar: 'INDIA_FX', name: `India local rate vs import parity • manual ${ageD(lr.updated) <= 1 ? '🟢' : '🟡'}`, reading: `${sgn(pr, 2)}% (₹${fmt(lr.v)})`, benchmark: 'Discount = better entry price', trend: pr < 0 ? 'DOWN' : 'UP', score: pr < -1.5 ? 2 : pr < -0.5 ? 1 : pr > 3 ? -2 : pr > 1.5 ? -1 : 0, logic: 'Your local bullion rate against landed import parity (duty included). A discount means domestic buyers pay less than import cost.' });
+    }
+    inds.forEach((i) => { if (ovr[i.id] !== undefined) i.score = ovr[i.id]; });
+    return inds;
+  }
+  function compositeOf(inds) {
+    const avgFed = state.fedSpeakers.reduce((a, s) => a + s.score, 0) / state.fedSpeakers.length;
+    let w = 0;
+    Object.keys(PILLARS).forEach((k) => {
+      const it = inds.filter((i) => i.pillar === k); if (!it.length) return;
+      const sc = it.map((i) => (i.id === 'fed_speak_agg' ? Math.round(avgFed) : i.score));
+      w += (sc.reduce((a, b) => a + b, 0) / sc.length) * PILLARS[k].weight;
+    });
+    const glob = w * 5, boost = (state.usdinr >= 92 ? 2.2 : state.usdinr >= 90 ? 1.2 : 0) + (state.duty >= 15 ? 0.5 : 0);
+    return glob * 0.6 + Math.max(-10, Math.min(10, glob + boost)) * 0.4;
+  }
+  const entryOf = (c) => Math.max(0, Math.min(100, Math.round(50 + c * 5)));
+  const band = (e) => (e >= 68 ? ['Strong confluence', 'text-emerald-400'] : e >= 56 ? ['Accumulate in tranches', 'text-emerald-300'] : e > 42 ? ['Neutral: stagger small', 'text-amber-400'] : ['Headwind: hold off', 'text-rose-400']);
+
+  // ---- unit-aware India parity (10g for gold, 1 kg for silver) and matrix ----
+  window.calculateIndiaParity = function (xauVal = state.xau, inrVal = state.usdinr, dutyPct = state.duty, basisVal = state.basis) {
+    const u = UNIT(), raw = (xauVal / 31.1035) * inrVal * u, duty = raw * (dutyPct / 100), landed = raw + duty, mcx = landed + basisVal;
+    const rb = landed + state.spread, gst = rb * 0.03, etf1g = (landed * (1 - state.etfTer / 100)) / u;
+    return { rawInr10g: raw, dutyAmount: duty, landedSpot10g: landed, mcxFutures10g: mcx, gstAmount: gst, retail24k10g: rb + gst, etf1g, etf001g: etf1g / 100, dutyHikeDelta: mcx - (raw * 1.06 + basisVal) };
+  };
+  window.renderSensitivityMatrix = function () {
+    const fx = state.usdinr, xs = [0.92, 0.96, 1, 1.04, 1.08].map((k) => state.xau * k), is = [0.97, 0.985, 1, 1.015, 1.03].map((k) => fx * k);
+    const tb = $('sensitivity-matrix-body'), th = tb.closest('table').querySelectorAll('thead th'), sil = M === 'silver';
+    th[0].textContent = (sil ? 'XAG' : 'XAU') + ' \\ INR';
+    is.forEach((v, i) => { th[i + 1].textContent = '₹' + v.toFixed(2) + (i === 2 ? ' (Spot)' : ''); });
+    tb.innerHTML = xs.map((x, r) => `<tr class="${r === 2 ? 'bg-amber-500/5' : ''}"><td class="py-1.5 px-2 text-left font-semibold ${r === 2 ? 'text-amber-400' : 'text-slate-400'}">$${fmt(x, sil ? 2 : 0)}</td>${is.map((iv, c) => {
+      const p = calculateIndiaParity(x, iv, state.duty, state.basis);
+      const cls = r === 2 && c === 2 ? 'py-1.5 px-2 font-bold text-slate-950 bg-amber-400 rounded' : (r === 2 || c === 2) ? 'py-1.5 px-2 font-semibold text-amber-300 bg-amber-500/10' : 'py-1.5 px-2 text-slate-300';
+      return `<td class="${cls}">${formatINR(p.mcxFutures10g)}</td>`; }).join('')}</tr>`).join('');
+  };
+
+  // ---- text relabelling for silver mode (restores gold text when switching back) ----
+  const seen = new WeakMap();
+  function relabel() {
+    const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, { acceptNode: (n) => (/SCRIPT|STYLE|TEXTAREA|OPTION/.test(n.parentNode.nodeName) || (n.parentNode.closest && n.parentNode.closest('#ef-live, #fed-speakers-list')) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT) });
+    let n;
+    while ((n = w.nextNode())) {
+      let r = seen.get(n);
+      if (!r || n.nodeValue !== r.applied) r = { orig: n.nodeValue, applied: n.nodeValue };
+      const want = M === 'silver' ? svDom(r.orig) : r.orig;
+      if (n.nodeValue !== want) n.nodeValue = want;
+      r.applied = want; seen.set(n, r);
+    }
+    document.title = NM() + ' EdgeFinder Pro — US & India Macro, Fed Sentiment & Landed Price Terminal';
+  }
+
+  // ---- header / verdict / extras refreshed after every render ----
+  function tileOf(id) { const i = $(id); return i ? i.closest('.rounded-lg') : null; }
+  function setTile(id, top, bottom) {
+    const t = tileOf(id); if (!t) return;
     if (top != null) { const s = t.querySelector('div span:nth-child(2)'); if (s) s.textContent = top; }
     if (bottom != null && t.lastElementChild) t.lastElementChild.textContent = bottom;
+  }
+  function post() {
+    const d = D[M], sc = calculateEdgeFinderScores(), par = calculateIndiaParity(), g = (id) => state.indicators.find((i) => i.id === id), sil = M === 'silver', dec = sil ? 2 : 0;
+    $('ath-drawdown-pill').textContent = `${d.dd.toFixed(1)}% vs ATH ($${fmt(d.ath, dec)}, ${d.athDate})`;
+    const c = sc.compositeScore, ev = d.events && d.events.fomc, rd = (id) => (g(id) ? g(id).reading : 'n/a');
+    $('verdict-headline').textContent = c >= 3 ? 'High-Conviction Buy — Deploy Core & Momentum Tranches' : c <= -2 ? 'Defensive Mode — Macro Headwinds Dominate Price Discovery' : 'Staggered Tranche Accumulation (SIP) — Wait for Confirmation';
+    $('verdict-body').textContent = `${NM()} is ${Math.abs(d.dd).toFixed(1)}% below its ${d.athDate} high. Real yield ${state.tips.toFixed(2)}%, Fed path ${rd('fomc_cut_prob')}, COT net ${rd('cot_net')}, USD/INR ₹${state.usdinr.toFixed(2)}. ` + (c <= -2 ? 'Rising real yields and a firm dollar are the main drag: keep to small tranches until they stop rising.' : c >= 3 ? 'Macro, positioning and technicals line up: deploy core tranches and add on dips.' : 'Signals are mixed: split the allocation into tranches and add only on confirmation.') + (ev ? ` Next FOMC decision: ${ev.decision}.` : '');
+    $('verdict-tranche').textContent = c >= 3 ? '70% – 90%' : c <= -2 ? '10% – 20%' : '35% – 50%';
+    const lo = Math.max(d.xauLo, d.xau - 2 * d.atrW), hi = d.xau - 0.5 * d.atrW;
+    $('verdict-xau-zone').textContent = `$${fmt(lo, dec)}–$${fmt(hi, dec)}`; $('verdict-xau-zone').previousElementSibling.textContent = 'PULLBACK ZONE (½–2 WEEKLY ATR)';
+    $('verdict-mcx-zone').textContent = `₹${(calculateIndiaParity(lo).mcxFutures10g / 1e5).toFixed(2)}L–₹${(calculateIndiaParity(hi).mcxFutures10g / 1e5).toFixed(2)}L`; $('verdict-mcx-zone').previousElementSibling.textContent = 'MCX EQUIVALENT';
+    setTile('ticker-xau', `${d.dd.toFixed(1)}% ATH`, `52w: $${fmt(d.xauLo, dec)}–$${fmt(d.xauHi, dec)}`);
+    if (d.inrLo) setTile('ticker-usdinr', null, `30d: ₹${d.inrLo.toFixed(2)} – ₹${d.inrHi.toFixed(2)}`);
+    if (d.tips != null) setTile('ticker-tips', null, 'FRED DFII10 (latest)');
+    if (d.dxySma) setTile('ticker-dxy', null, `200D SMA: ${d.dxySma.toFixed(2)}`);
+    const tiles = document.querySelectorAll('header .grid > div'), fed = tiles[4], ct = tiles[6], ev2 = d.events || {};
+    if (fed && d.tgt) { fed.children[1].textContent = d.tgt; fed.children[0].children[1].textContent = `Eff ${d.effr.toFixed(2)}%`; }
+    if (fed && ev) { const days = Math.ceil((new Date(ev.decision) - new Date(new Date().toISOString().slice(0, 10))) / 864e5); fed.lastElementChild.textContent = `Next FOMC: ${ev.decision} (${days}d)` + (ev2.cpi ? ` · CPI ${ev2.cpi}` : ''); fed.title = `Fed blackout ${ev.blackoutFrom} to ${ev.blackoutTo}: officials stay quiet, so speaker scores go stale.` + (ev2.nfp ? ` Next jobs report: ${ev2.nfp}.` : ''); }
+    if (ct && d.cot) { ct.children[0].children[1].textContent = `Idx: ${d.cot.pct.toFixed(1)}`; ct.children[1].textContent = sgn(d.cot.net, 0).replace(/\B(?=(\d{3})+(?!\d))/g, ','); ct.lastElementChild.textContent = `CFTC report ${d.cot.date}`; }
+    const eu = $('out-etf-unit'); let box = $('ef-etf-live');
+    if (eu && !box) { box = document.createElement('div'); box.id = 'ef-etf-live'; box.className = 'text-[10px] font-mono text-emerald-300 mt-1'; eu.parentElement.insertAdjacentElement('afterend', box); }
+    if (box) box.textContent = d.etf ? `${sil ? 'SILVERBEES' : 'GOLDBEES'} traded: ₹${d.etf.price.toFixed(2)} (${sgn(d.etf.chg, 2)}%) ≈ ${(d.etf.price / (par.landedSpot10g / UNIT())).toFixed(4)} g per unit` : 'ETF price feed unavailable';
+    const sv = [...document.querySelectorAll('div')].find((x) => !x.children.length && /^Saves ~/.test(x.textContent.trim()));
+    if (sv) sv.textContent = `Saves ~${formatINR(par.retail24k10g - par.landedSpot10g * (1 - state.etfTer / 100))}/${sil ? '1 kg' : '10g'} vs retail`;
+    if (trajectoryChart && d.monthly.length) {
+      trajectoryChart.data.labels = d.monthly.map((m) => m.l);
+      trajectoryChart.data.datasets[0].data = d.monthly.map((m) => m.xau);
+      trajectoryChart.data.datasets[1].data = d.monthly.map((m) => +(((m.xau * m.inr) / 31.1035 * UNIT() * (1 + state.duty / 100) + state.basis) / 1000).toFixed(1));
+      trajectoryChart.data.datasets[0].label = `${sil ? 'XAG' : 'XAU'}/USD ($/oz)`; trajectoryChart.data.datasets[1].label = `MCX ${NM()} (₹k/${sil ? 'kg' : '10g'})`;
+      trajectoryChart.update();
+    }
+    strip(d); relabel();
+  }
+  const _rd = window.renderDashboard;
+  window.renderDashboard = function () { _rd(); if (D[M]) post(); };
+
+  // ---- injected control strip ----
+  const cell = (t, v, s) => `<div class="px-3 py-2 rounded-lg bg-slate-950/70 border border-slate-800"><div class="text-[10px] font-mono text-slate-400">${t}</div><div class="font-mono font-bold text-white text-sm mt-0.5">${v}</div><div class="text-[10px] font-mono text-slate-500">${s}</div></div>`;
+  function strip(d) {
+    const sil = M === 'silver';
+    $('ef-scores').innerHTML = ['gold', 'silver'].map((mt) => {
+      if (!D[mt]) return '';
+      const e = entryOf(compositeOf(buildInds(mt))), b = band(e); ENTRY[mt] = e;
+      return `<button data-m="${mt}" class="ef-sc text-left px-4 py-2 rounded-xl border ${mt === M ? 'border-amber-400 bg-amber-500/10' : 'border-slate-700 bg-slate-950/60'}"><div class="text-[10px] font-mono text-slate-400">${mt.toUpperCase()} ENTRY SCORE</div><div class="flex items-baseline gap-2"><span class="text-2xl font-mono font-extrabold ${b[1]}">${e}</span><span class="text-[11px] text-slate-300">/100 · ${b[0]}</span></div></button>`;
+    }).join('');
+    $('ef-tech').innerHTML = cell('GOLD / SILVER RATIO', d.gsr ? d.gsr.toFixed(1) : 'n/a', d.gsr ? (d.gsr > 85 ? 'Silver cheap vs gold (norm ~80)' : d.gsr < 70 ? 'Silver rich vs gold (norm ~80)' : 'Normal range (norm ~80)') : 'feed unavailable')
+      + cell((sil ? 'SILVERBEES' : 'GOLDBEES') + ' ETF (NSE)', d.etf ? '₹' + d.etf.price.toFixed(2) : 'n/a', d.etf ? `${sgn(d.etf.chg, 2)}% today` : 'feed unavailable')
+      + cell('50-DAY AVERAGE', '$' + fmt(d.m50, sil ? 2 : 0), `Price ${sgn((d.xau / d.m50 - 1) * 100)}% vs 50DMA`)
+      + cell('DAILY RSI (14)', d.rsi14.toFixed(1), d.rsi14 < 30 ? 'Oversold' : d.rsi14 > 70 ? 'Overbought' : 'Neutral');
+    const lr = ls.get('ef_local', {})[M], bad = MAN.filter((x) => !(x.goldOnly && sil)).filter((x) => manFlag(x, M).bad).length + (lr && ageD(lr.updated) <= 3 ? 0 : 1);
+    $('ef-flags').textContent = bad ? `🔴 ${bad} manual input${bad > 1 ? 's' : ''} need attention` : '🟢 Manual inputs up to date';
+    const out = $('ef-local-out');
+    if (out) { if (lr) { const pr = (lr.v / landedFor(M) - 1) * 100; out.textContent = `${sgn(pr, 2)}% vs landed parity (₹${fmt(landedFor(M))}) · ${pr < -1 ? 'discount: good entry price' : pr > 2 ? 'premium: stagger smaller' : 'near fair'} · ${flagOf(1, lr.updated).c} ${lr.updated}`; } else out.textContent = 'Not set. Enter today’s rate to see the premium or discount.'; }
+  }
+  function manualHTML() {
+    const sil = M === 'silver', rows = MAN.filter((x) => !(x.goldOnly && sil)).map((def) => {
+      const rec = manRec(def, M), fl = manFlag(def, M), lab = typeof def.label === 'object' ? def.label[M] : def.label;
+      return `<tr class="border-t border-slate-800"><td class="py-2 pr-2 text-slate-200">${lab}<div class="text-[10px] text-slate-500">${def.hint} · refresh every ${def.ttl}d</div></td><td class="pr-2"><input data-r="${def.id}" value="${rec ? String(rec.reading).replace(/"/g, '&quot;') : ''}" placeholder="${def.hint}" class="w-full min-w-[130px] bg-slate-950 border border-slate-700 rounded px-2 py-1 text-xs font-mono text-white"></td><td class="pr-2"><select data-s="${def.id}" class="bg-slate-950 border border-slate-700 rounded px-1 py-1 text-xs font-mono text-white">${[-2, -1, 0, 1, 2].map((v) => `<option value="${v}" ${rec ? (+rec.score === v ? 'selected' : '') : (v === 0 ? 'selected' : '')}>${sgn(v, 0)}</option>`).join('')}</select></td><td class="pr-2 text-xs font-mono whitespace-nowrap" title="${fl.t}">${fl.c} ${rec ? rec.updated : 'never'}</td><td><button data-save="${def.id}" class="px-2 py-1 rounded bg-amber-500 text-slate-950 text-xs font-bold">Save</button></td></tr>`;
+    }).join('');
+    $('ef-manual-body').innerHTML = `<div class="text-[11px] text-slate-400 mb-2">Score from the metal's point of view: +2 strongly bullish, 0 neutral, −2 strongly bearish. Rows turn 🟡 when due and 🔴 when stale; unset rows score neutral until you fill them in.</div><table class="w-full text-left"><thead><tr class="text-[10px] font-mono text-slate-400"><th>Input</th><th>Reading</th><th>Score</th><th>Updated</th><th></th></tr></thead><tbody>${rows}</tbody></table>`;
+    const lr = ls.get('ef_local', {})[M], A = ls.get('ef_alert', { on: false, thr: 56 });
+    $('ef-local').innerHTML = `<div class="text-[11px] font-mono text-slate-300 mb-1">Local rate check (₹ per ${sil ? '1 kg' : '10g'}, bullion/MCX rate, ex-GST)</div><div class="flex gap-2"><input id="ef-local-in" type="number" value="${lr ? lr.v : ''}" placeholder="today’s rate" class="flex-1 bg-slate-950 border border-slate-700 rounded px-2 py-1 text-xs font-mono text-white"><button id="ef-local-save" class="px-3 py-1 rounded bg-amber-500 text-slate-950 text-xs font-bold">Save</button></div><div id="ef-local-out" class="text-[11px] font-mono text-slate-400 mt-1"></div>`;
+    $('ef-alert').innerHTML = `<div class="text-[11px] font-mono text-slate-300 mb-1">Score alert (works while this page is open)</div><div class="flex gap-2 items-center"><span class="text-xs text-slate-400">Notify when an entry score crosses</span><input id="ef-thr" type="number" min="0" max="100" value="${A.thr}" class="w-16 bg-slate-950 border border-slate-700 rounded px-2 py-1 text-xs font-mono text-white"><button id="ef-alert-btn" class="px-3 py-1 rounded text-xs font-bold ${A.on ? 'bg-emerald-500 text-slate-950' : 'bg-slate-700 text-white'}">${A.on ? 'Alerts ON' : 'Turn on'}</button></div>`;
+  }
+  function fire(mt, e, up) {
+    const msg = `${mt.toUpperCase()} entry score ${up ? 'rose to' : 'fell to'} ${e} (${up ? 'crossed above' : 'crossed below'} your ${ls.get('ef_alert', {}).thr} alert).`, b = $('ef-banner');
+    b.textContent = '🔔 ' + msg + ' (click to dismiss)'; b.classList.remove('hidden');
+    try { if (window.Notification && Notification.permission === 'granted') new Notification('Entry score alert', { body: msg }); } catch (x) {}
+  }
+  function alerts() {
+    const A = ls.get('ef_alert', { on: false, thr: 56 }), last = ls.get('ef_last', {});
+    ['gold', 'silver'].forEach((mt) => { const e = ENTRY[mt], p = last[mt]; if (e == null) return; if (A.on && p != null && ((p < A.thr && e >= A.thr) || (p >= A.thr && e < A.thr))) fire(mt, e, e >= A.thr); last[mt] = e; });
+    ls.set('ef_last', last);
+  }
+  function build() {
+    const ctrl = document.querySelector('header .flex.flex-wrap.items-center.gap-2');
+    if (ctrl) ctrl.insertAdjacentHTML('afterbegin', '<div class="inline-flex rounded-lg overflow-hidden border border-slate-700 text-xs font-mono font-semibold"><button id="ef-mg" class="px-3 py-1.5">Gold</button><button id="ef-ms" class="px-3 py-1.5">Silver</button></div>');
+    const sec = document.createElement('section'); sec.id = 'ef-live'; sec.className = 'rounded-2xl bg-slate-900/95 border border-slate-800 p-4 space-y-3';
+    sec.innerHTML = '<div id="ef-banner" class="hidden cursor-pointer px-3 py-2 rounded-lg bg-amber-500/20 border border-amber-500/40 text-amber-200 text-xs font-mono"></div><div class="flex flex-wrap items-center gap-3"><div id="ef-scores" class="flex flex-wrap gap-3"></div><button id="ef-flags" class="ml-auto text-xs font-mono px-3 py-1.5 rounded-lg border border-slate-700 bg-slate-950/60"></button></div><div id="ef-tech" class="grid grid-cols-2 lg:grid-cols-4 gap-2"></div><div class="grid lg:grid-cols-2 gap-3"><div id="ef-local" class="rounded-lg border border-slate-800 p-3"></div><div id="ef-alert" class="rounded-lg border border-slate-800 p-3"></div></div><details id="ef-manual" class="rounded-lg border border-slate-800 p-3"><summary class="cursor-pointer text-xs font-mono text-slate-300">Manual inputs you feed yourself (flags show what is due or stale)</summary><div id="ef-manual-body" class="mt-2 overflow-x-auto"></div></details>';
+    document.querySelector('main').prepend(sec);
+    manualHTML(); styleToggle();
+    document.addEventListener('click', (ev) => {
+      const t = ev.target.closest('button, #ef-banner'); if (!t) return;
+      if (t.id === 'ef-mg') setMode('gold'); else if (t.id === 'ef-ms') setMode('silver');
+      else if (t.classList.contains('ef-sc')) setMode(t.dataset.m);
+      else if (t.id === 'ef-banner') t.classList.add('hidden');
+      else if (t.id === 'ef-flags') { const dt = $('ef-manual'); dt.open = !dt.open; if (dt.open) dt.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
+      else if (t.dataset.save) {
+        const id = t.dataset.save, def = MAN.find((x) => x.id === id), man = ls.get('ef_manual', {}), r = document.querySelector(`[data-r="${id}"]`).value.trim(), s = document.querySelector(`[data-s="${id}"]`).value;
+        if (!r) return; man[id + '|' + (def.shared ? 'all' : M)] = { reading: r, score: +s, updated: new Date().toISOString().slice(0, 10) };
+        ls.set('ef_manual', man); manualHTML(); if (D[M]) apply();
+      } else if (t.id === 'ef-local-save') {
+        const v = parseFloat($('ef-local-in').value); if (!(v > 0)) return;
+        const o = ls.get('ef_local', {}); o[M] = { v, updated: new Date().toISOString().slice(0, 10) }; ls.set('ef_local', o); if (D[M]) apply();
+      } else if (t.id === 'ef-alert-btn') {
+        const A = ls.get('ef_alert', { on: false, thr: 56 }); A.on = !A.on; A.thr = +$('ef-thr').value || 56; ls.set('ef_alert', A);
+        try { if (A.on && window.Notification && Notification.permission === 'default') Notification.requestPermission(); } catch (x) {}
+        manualHTML(); if (D[M]) strip(D[M]);
+      }
+    });
+    document.addEventListener('change', (ev) => { if (ev.target.id === 'ef-thr') { const A = ls.get('ef_alert', { on: false, thr: 56 }); A.thr = +ev.target.value || 56; ls.set('ef_alert', A); } });
+  }
+  function styleToggle() {
+    [['ef-mg', 'gold'], ['ef-ms', 'silver']].forEach(([id, m]) => { const b = $(id); if (b) b.className = 'px-3 py-1.5 ' + (m === M ? 'bg-amber-500 text-slate-950' : 'bg-slate-900 text-slate-300 hover:bg-slate-800'); });
+  }
+  function setMode(m) { if (m === M) return; M = m; location.hash = m === 'silver' ? 'silver' : ''; styleToggle(); manualHTML(); if (D[M]) apply(); else sync(); }
+
+  // ---- data sync ----
+  function configUI(d) {
+    const sil = M === 'silver', put = (id, v, n) => { const e = $(id); if (e && v != null) e.value = Number(v).toFixed(n); };
+    const sl = $('calc-xau-slider'); sl.min = Math.floor(d.xau * 0.6); sl.max = Math.ceil(d.xau * 1.4); sl.step = sil ? 0.1 : 5;
+    $('ticker-xau').step = sil ? 0.05 : 0.5;
+    const b = $('calc-basis-slider'), s = $('calc-spread-slider'); b.min = sil ? -3000 : -1500; b.max = sil ? 5000 : 2500; s.max = sil ? 6000 : 3000;
+    const ir = $('calc-inr-slider'); ir.min = Math.floor(state.usdinr - 4); ir.max = Math.ceil(state.usdinr + 4);
+    put('ticker-xau', state.xau, 2); put('ticker-usdinr', state.usdinr, 2); put('ticker-tips', state.tips, 2); put('ticker-dxy', state.dxy, 2);
+    put('calc-xau-slider', state.xau, 2); put('calc-inr-slider', state.usdinr, 2); b.value = state.basis; s.value = state.spread;
+  }
+  function apply() {
+    const d = D[M];
+    state.xau = d.xau; if (d.usdinr) state.usdinr = d.usdinr; if (d.tips != null) state.tips = d.tips; if (d.dxy) state.dxy = d.dxy;
+    state.basis = CALC[M].basis; state.spread = CALC[M].spread;
+    configUI(d);
+    const src = (D.gold || d).speakers || [];
+    src.forEach((u) => { const s = state.fedSpeakers.find((x) => x.id === u.id); if (s) { s.score = u.score; s.quote = '“' + u.quote + '” (' + u.date + ')'; } });
+    state.indicators = buildInds(M);
+    renderDashboard();
+    ['gold', 'silver'].forEach((mt) => { if (D[mt]) ENTRY[mt] = entryOf(compositeOf(buildInds(mt))); });
   }
   function badge(msg, ok) {
     const s = [...document.querySelectorAll('header span')].find((x) => /Anchor|LIVE|Feed/.test(x.textContent));
     if (s) { s.textContent = msg; s.style.color = ok ? '#34d399' : '#f87171'; }
   }
-  async function liveSync() {
+  async function sync() {
     try {
-      const r = await fetch('/api/edgefinder'); if (!r.ok) throw new Error(r.status);
-      const D = await r.json();
-      state.xau = D.xau; if (D.usdinr) state.usdinr = D.usdinr; if (D.tips != null) state.tips = D.tips; if (D.dxy) state.dxy = D.dxy;
-      const put = (id, v, d) => { const e = $(id); if (e && v != null) e.value = Number(v).toFixed(d); };
-      put('ticker-xau', state.xau, 2); put('ticker-usdinr', state.usdinr, 2); put('ticker-tips', state.tips, 2); put('ticker-dxy', state.dxy, 2);
-      put('calc-xau-slider', state.xau, 2); put('calc-inr-slider', state.usdinr, 2);
-      setTile('ticker-xau', `${D.dd.toFixed(1)}% ATH`, `52w: $${Math.round(D.xauLo).toLocaleString('en-US')}–$${Math.round(D.xauHi).toLocaleString('en-US')}`);
-      if (D.inrLo) setTile('ticker-usdinr', null, `30d: ₹${D.inrLo.toFixed(2)} – ₹${D.inrHi.toFixed(2)}`);
-      if (D.tips != null) setTile('ticker-tips', null, 'FRED DFII10 (latest)');
-      if (D.dxySma) setTile('ticker-dxy', null, `200D SMA: ${D.dxySma.toFixed(2)}`);
-      const fed = document.querySelectorAll('header .grid > div')[4];
-      if (fed && D.tgt) { fed.children[1].textContent = D.tgt; fed.children[0].children[1].textContent = `Eff ${D.effr.toFixed(2)}%`; }
-      const ev = D.events || {};
-      if (fed && ev.fomc) {
-        const days = Math.ceil((new Date(ev.fomc.decision) - new Date(new Date().toISOString().slice(0, 10))) / 864e5);
-        fed.lastElementChild.textContent = `Next FOMC: ${ev.fomc.decision} (${days}d)` + (ev.cpi ? ` · CPI ${ev.cpi}` : '');
-        fed.title = `Fed blackout ${ev.fomc.blackoutFrom} to ${ev.fomc.blackoutTo}: officials stay quiet, so speaker scores go stale.` + (ev.nfp ? ` Next jobs report: ${ev.nfp}.` : '');
-      }
-      D.ind.forEach((u) => {
-        const cur = state.indicators.find((i) => i.id === u.id);
-        if (cur) Object.assign(cur, u); else state.indicators.push(Object.assign({ pillar: 'US_MACRO', name: u.id }, u));
-      });
-      { const live = new Set(D.ind.map((x) => x.id)); state.indicators.forEach((i) => { if (MANUAL.includes(i.id) && !live.has(i.id) && !/manual/.test(i.name)) i.name += ' (manual)'; }); }
-      D.speakers.forEach((u) => { const s = state.fedSpeakers.find((x) => x.id === u.id); if (s) { s.score = u.score; s.quote = '“' + u.quote + '” (' + u.date + ')'; } });
-      if (trajectoryChart && D.monthly.length) {
-        trajectoryChart.data.labels = D.monthly.map((m) => m.l);
-        trajectoryChart.data.datasets[0].data = D.monthly.map((m) => m.xau);
-        trajectoryChart.data.datasets[1].data = D.monthly.map((m) => +(m.xau * m.inr / 31.1035 * 10 * (1 + state.duty / 100) / 1000).toFixed(1));
-        trajectoryChart.update();
-      }
-      renderDashboard();
-      badge('LIVE ' + new Date(D.ts).toLocaleTimeString() + (D.fred ? '' : ' · no FRED key'), true);
+      const got = await Promise.all(['gold', 'silver'].map((m) => fetch('/api/edgefinder?m=' + m).then((r) => { if (!r.ok) throw new Error(m + ' ' + r.status); return r.json(); }).catch((e) => ({ err: e.message }))));
+      ['gold', 'silver'].forEach((m, i) => { if (!got[i].err) D[m] = got[i]; });
+      const errs = got.filter((g) => g.err).map((g) => g.err);
+      if (!D[M]) throw new Error(errs[0] || 'no data');
+      apply(); alerts();
+      badge('LIVE ' + new Date(D[M].ts).toLocaleTimeString() + (errs.length ? ' · partial: ' + errs.join(', ') : '') + (D[M].fred ? '' : ' · no FRED key'), !errs.length);
     } catch (e) { badge('Feed error: ' + e.message, false); }
   }
-  window.liveSync = liveSync;
-  window.addEventListener('DOMContentLoaded', () => { liveSync(); setInterval(liveSync, 60000); });
+  const _uc = window.updateCalculator;
+  window.updateCalculator = function (f, v) { _uc(f, v); if (f === 'basis' || f === 'spread') { CALC[M][f] = state[f]; ls.set('ef_calc', CALC); } };
+  const _oi = window.overrideIndicatorScore;
+  window.overrideIndicatorScore = function (id, v) { ovr[id] = parseInt(v, 10); _oi(id, v); };
+  const _rs = window.resetAllToAnchor;
+  window.resetAllToAnchor = function () { _rs(); Object.keys(ovr).forEach((k) => delete ovr[k]); sync(); };
+  window.liveSync = sync;
+  window.addEventListener('DOMContentLoaded', () => { build(); sync(); setInterval(sync, 60000); });
 })();
 </script>
 
