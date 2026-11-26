@@ -1,80 +1,1597 @@
 <!DOCTYPE html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Gold Entry Dashboard</title>
-<style>
-:root{--bg:#14110d;--card:#1e1a14;--ink:#f1e9d8;--mute:#9a8f7a;--line:#342d22;--gold:#e0b44c;--up:#6fbf8b;--dn:#e07a5f;font-family:Georgia,"Times New Roman",serif}
-@media(prefers-color-scheme:light){:root{--bg:#f6f1e6;--card:#fffdf7;--ink:#2a2418;--mute:#7a6f58;--line:#e3d9c3;--gold:#9a6f00;--up:#2f7d4f;--dn:#b2472d}}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);line-height:1.5}
-main{max-width:1100px;margin:0 auto;padding:20px 16px 60px}
-h1{font-size:1.5rem;margin:0}h2{font-size:1.05rem;margin:0 0 10px}
-.sub{color:var(--mute);font-size:.85rem}
-.grid{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));margin-top:14px}
-.card{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:16px;overflow-x:auto}
-.hero{display:flex;gap:24px;align-items:center;flex-wrap:wrap}
-.score{font-size:5rem;line-height:1;color:var(--gold);font-weight:700}
-.bar{height:10px;border-radius:5px;background:linear-gradient(90deg,var(--dn),var(--gold),var(--up));position:relative;margin:10px 0;min-width:220px}
-.bar i{position:absolute;top:-4px;width:4px;height:18px;background:var(--ink);border-radius:2px}
-table{width:100%;border-collapse:collapse;font-size:.88rem}td,th{padding:6px 4px;border-bottom:1px solid var(--line);text-align:left}
-.up{color:var(--up)}.dn{color:var(--dn)}.m{font-variant-numeric:tabular-nums;font-family:ui-monospace,Menlo,monospace}
-.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:10px}.kpis div{font-size:.8rem;color:var(--mute)}.kpis b{display:block;font-size:1.15rem;color:var(--ink)}
-label{display:block;font-size:.85rem;margin:8px 0 2px;color:var(--mute)}input[type=number]{width:90px;background:var(--bg);color:var(--ink);border:1px solid var(--line);padding:4px;border-radius:4px}
-input[type=range]{width:100%;accent-color:var(--gold)}
-a{color:inherit}li{margin:6px 0;font-size:.88rem}ul{padding-left:18px;margin:0}
-button{background:var(--gold);border:0;border-radius:4px;padding:6px 12px;cursor:pointer;font:inherit}
-#err{color:var(--dn)}
-</style></head><body><main>
-<h1 id="h1">Gold entry dashboard</h1>
-<div class="sub">Live feeds, refreshed every 60 s. <span id="stamp">loading…</span> <button id="mg">Gold</button> <button id="ms">Silver</button> <button id="rf">Refresh now</button> <span id="err"></span></div>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Gold EdgeFinder Pro — US & India Macro, Fed Sentiment & Landed Price Terminal</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Chart.js -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <!-- Google Fonts: Inter & JetBrains Mono -->
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    body {
+      background-color: #070b14;
+      color: #f8fafc;
+    }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: #0b1120; }
+    ::-webkit-scrollbar-thumb { background: #334155; border-radius: 9999px; }
+    ::-webkit-scrollbar-thumb:hover { background: #475569; }
 
-<div class="card hero" style="margin-top:14px">
- <div><div class="score m" id="score">–</div><div class="sub">Entry score (0–100)</div></div>
- <div style="flex:1;min-width:240px"><h2 id="verdict"></h2><div class="bar"><i id="pin" style="left:50%"></i></div>
- <div class="sub">Weighted blend of the signals below. A timing aid, not advice: confirm with your own plan and risk limits.</div></div>
-</div>
+    input[type="range"] {
+      -webkit-appearance: none;
+      appearance: none;
+      background: transparent;
+      cursor: pointer;
+    }
+    input[type="range"]::-webkit-slider-runnable-track {
+      height: 5px;
+      border-radius: 9999px;
+      background: #1e293b;
+      border: 1px solid #334155;
+    }
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      margin-top: -6px;
+      background-color: #f59e0b;
+      height: 15px;
+      width: 15px;
+      border-radius: 9999px;
+      border: 2px solid #070b14;
+      box-shadow: 0 0 8px rgba(245, 158, 11, 0.55);
+      transition: transform 0.12s ease;
+    }
+    input[type="range"]::-webkit-slider-thumb:hover {
+      transform: scale(1.18);
+    }
+    input[type="number"]::-webkit-inner-spin-button { opacity: 0.5; }
+  </style>
+</head>
+<body class="min-h-screen antialiased selection:bg-amber-500/30 selection:text-amber-200">
 
-<div class="grid">
- <div class="card"><h2>Market snapshot</h2><div class="kpis" id="kpis"></div><svg id="spark" viewBox="0 0 300 60" width="100%" height="60" style="margin-top:10px"></svg></div>
- <div class="card"><h2>India price calculator</h2>
-  <div class="kpis" id="inr"></div>
-  <label>Import duty % <input type="number" id="duty" value="6" step="0.5"> GST % <input type="number" id="gst" value="3" step="0.5"> Local premium ₹/10g <input type="number" id="prem" value="0" step="50"></label>
-  <div class="sub">Duty/GST are editable; confirm the current import duty (it has changed with Union Budgets).</div></div>
- <div class="card"><h2>Scenario simulator</h2>
-  <label>Metal price change (USD): <b id="l1">0%</b></label><input type="range" id="s1" min="-15" max="15" step="0.5" value="0">
-  <label>USD/INR change: <b id="l2">0%</b></label><input type="range" id="s2" min="-5" max="5" step="0.25" value="0">
-  <label>Import duty % in scenario: <b id="l3">6%</b></label><input type="range" id="s3" min="0" max="15" step="0.5" value="6">
-  <div class="kpis" id="sim" style="margin-top:10px"></div></div>
-</div>
+  <!-- 1. TOP TICKER & LIVE MARKET PULSE HEADER -->
+  <header class="sticky top-0 z-40 border-b border-slate-800/90 bg-slate-950/95 backdrop-blur-md">
+    <div class="max-w-[1440px] mx-auto px-4 sm:px-6 py-2.5">
+      <!-- Top Row: Brand, Controls, Live Pulse -->
+      <div class="flex flex-wrap items-center justify-between gap-3 pb-2.5 border-b border-slate-800/70">
+        <div class="flex items-center gap-3">
+          <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-amber-400 via-amber-500 to-amber-600 flex items-center justify-center shadow-lg shadow-amber-500/20 text-slate-950 font-extrabold text-base">
+            Au
+          </div>
+          <div>
+            <div class="flex items-center gap-2">
+              <h1 class="text-base sm:text-lg font-extrabold tracking-tight text-white">Gold EdgeFinder <span class="text-amber-400">PRO</span></h1>
+              <span class="px-2 py-0.5 text-[10px] font-mono font-semibold uppercase tracking-wider rounded-full bg-amber-500/10 text-amber-400 border border-amber-500/30">
+                Nov 26, 2026 Anchor
+              </span>
+            </div>
+            <p class="text-[11px] text-slate-400 hidden sm:block">US Macro • Fed Rhetoric Scanner • CFTC COT • India Landed Parity (MCX / Retail / ETF)</p>
+          </div>
+        </div>
 
-<div class="grid">
- <div class="card" style="grid-column:1/-1"><h2>Indicators</h2><table><thead><tr><th>Indicator</th><th>Value</th><th>Reading</th><th>Bias</th></tr></thead><tbody id="sig"></tbody></table></div>
- <div class="card"><h2>Institutional positioning (CFTC COT)</h2><div id="cot" class="sub"></div></div>
- <div class="card"><h2>Seasonality: avg monthly return, 10y</h2><svg id="sea" viewBox="0 0 300 100" width="100%"></svg></div>
- <div class="card"><h2>Fed and gold headlines</h2><ul id="news"></ul></div>
-</div>
-</main>
+        <!-- Action Controls: Auto-Pulse, API Connector Modal, Reset -->
+        <div class="flex flex-wrap items-center gap-2">
+          <!-- Auto-Refresh Simulation Toggle -->
+          <button id="btn-live-pulse" onclick="toggleLivePulse()" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-mono font-medium bg-slate-900 hover:bg-slate-800 text-slate-300 border border-slate-700 transition">
+            <span id="pulse-dot" class="w-2 h-2 rounded-full bg-slate-500"></span>
+            <span id="pulse-label">Live Sim: OFF</span>
+          </button>
+
+          <!-- API Feed Connector Button -->
+          <button onclick="toggleApiModal(true)" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/40 transition">
+            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"></path></svg>
+            <span>API Data Feeds</span>
+            <span id="api-connected-badge" class="hidden w-2 h-2 rounded-full bg-emerald-400"></span>
+          </button>
+
+          <!-- Reset Button -->
+          <button onclick="resetAllToAnchor()" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-slate-900 hover:bg-slate-800 text-slate-300 border border-slate-700 transition" title="Restore Nov 26, 2026 Anchor Readings">
+            <svg class="w-3.5 h-3.5 text-amber-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg>
+            <span class="hidden sm:inline">Reset Anchor</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Bottom Row: Editable Live Anchor Ticker Strip -->
+      <div class="pt-2.5 grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2 text-xs">
+        <!-- XAU/USD Spot -->
+        <div class="px-2.5 py-1.5 rounded-lg bg-slate-900/90 border border-slate-800">
+          <div class="flex items-center justify-between text-[10px] font-mono text-slate-400">
+            <span>XAU/USD SPOT</span>
+            <span class="text-rose-400">-35.8% ATH</span>
+          </div>
+          <div class="flex items-center gap-1 mt-0.5">
+            <span class="font-mono text-amber-400 font-bold">$</span>
+            <input id="ticker-xau" type="number" step="0.5" value="3595.18" oninput="syncFromTicker('xau', this.value)" class="w-full bg-transparent font-mono font-bold text-white text-sm focus:outline-none focus:text-amber-300" />
+          </div>
+          <div class="text-[9px] font-mono text-slate-500 truncate">52w: $3,426.73–$5,595.46</div>
+        </div>
+
+        <!-- USD/INR Spot -->
+        <div class="px-2.5 py-1.5 rounded-lg bg-slate-900/90 border border-slate-800">
+          <div class="flex items-center justify-between text-[10px] font-mono text-slate-400">
+            <span>USD/INR SPOT</span>
+            <span class="text-emerald-400">+INR Cushion</span>
+          </div>
+          <div class="flex items-center gap-1 mt-0.5">
+            <span class="font-mono text-amber-400 font-bold">₹</span>
+            <input id="ticker-usdinr" type="number" step="0.05" value="92.60" oninput="syncFromTicker('usdinr', this.value)" class="w-full bg-transparent font-mono font-bold text-white text-sm focus:outline-none focus:text-amber-300" />
+          </div>
+          <div class="text-[9px] font-mono text-slate-500 truncate">Range: ₹92.24 – ₹92.75</div>
+        </div>
+
+        <!-- US 10Y Real Yield -->
+        <div class="px-2.5 py-1.5 rounded-lg bg-slate-900/90 border border-slate-800">
+          <div class="flex items-center justify-between text-[10px] font-mono text-slate-400">
+            <span>US 10Y TIPS REAL</span>
+            <span class="text-rose-400">Headwind</span>
+          </div>
+          <div class="flex items-center gap-0.5 mt-0.5">
+            <input id="ticker-tips" type="number" step="0.02" value="2.72" oninput="syncFromTicker('tips', this.value)" class="w-16 bg-transparent font-mono font-bold text-white text-sm focus:outline-none focus:text-amber-300" />
+            <span class="font-mono text-slate-400 text-xs">%</span>
+          </div>
+          <div class="text-[9px] font-mono text-slate-500 truncate">DFII10 Ref: ~2.79%</div>
+        </div>
+
+        <!-- US Dollar Index (DXY) -->
+        <div class="px-2.5 py-1.5 rounded-lg bg-slate-900/90 border border-slate-800">
+          <div class="flex items-center justify-between text-[10px] font-mono text-slate-400">
+            <span>US DOLLAR (DXY)</span>
+            <span class="text-amber-400">Neutral</span>
+          </div>
+          <div class="flex items-center gap-1 mt-0.5">
+            <input id="ticker-dxy" type="number" step="0.1" value="103.80" oninput="syncFromTicker('dxy', this.value)" class="w-full bg-transparent font-mono font-bold text-white text-sm focus:outline-none focus:text-amber-300" />
+          </div>
+          <div class="text-[9px] font-mono text-slate-500 truncate">200D SMA: 103.40</div>
+        </div>
+
+        <!-- Fed Funds Target -->
+        <div class="px-2.5 py-1.5 rounded-lg bg-slate-900/90 border border-slate-800">
+          <div class="flex items-center justify-between text-[10px] font-mono text-slate-400">
+            <span>FED FUNDS TARGET</span>
+            <span class="text-slate-300">Eff 3.88%</span>
+          </div>
+          <div class="font-mono font-bold text-white text-sm mt-0.5">3.75%–4.00%</div>
+          <div class="text-[9px] font-mono text-slate-500 truncate">Next FOMC: Dec 16, 2026</div>
+        </div>
+
+        <!-- India Import Duty Stack -->
+        <div class="px-2.5 py-1.5 rounded-lg bg-slate-900/90 border border-slate-800">
+          <div class="flex items-center justify-between text-[10px] font-mono text-slate-400">
+            <span>INDIA DUTY STACK</span>
+            <span class="text-orange-400">+3% GST</span>
+          </div>
+          <div class="font-mono font-bold text-amber-400 text-sm mt-0.5"><span id="ticker-duty-display">15.0</span>% Customs</div>
+          <div class="text-[9px] font-mono text-slate-500 truncate">10% BCD + 5% AIDC (May '26)</div>
+        </div>
+
+        <!-- CFTC Managed Money Net -->
+        <div class="col-span-2 sm:col-span-1 px-2.5 py-1.5 rounded-lg bg-slate-900/90 border border-slate-800">
+          <div class="flex items-center justify-between text-[10px] font-mono text-slate-400">
+            <span>CFTC COT NET</span>
+            <span class="text-emerald-400">Idx: 32.6</span>
+          </div>
+          <div class="font-mono font-bold text-white text-sm mt-0.5">+102,942</div>
+          <div class="text-[9px] font-mono text-slate-500 truncate">Washed-Out Neutral</div>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- MAIN CONTENT CONTAINER -->
+  <main class="max-w-[1440px] mx-auto px-4 sm:px-6 py-6 space-y-6">
+
+    <!-- 2. HERO SECTION: COMPOSITE SCORE, DUAL SIGNALS & TIMING VERDICT -->
+    <section class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+      
+      <!-- Left: Weighted Composite Score & Gauge (-10 to +10) (4 cols) -->
+      <div class="lg:col-span-4 rounded-2xl bg-slate-900/90 border border-slate-800 p-5 flex flex-col justify-between relative overflow-hidden">
+        <div class="absolute -right-12 -top-12 w-44 h-44 bg-amber-500/5 rounded-full blur-3xl pointer-events-none"></div>
+
+        <div>
+          <div class="flex items-start justify-between gap-2">
+            <div>
+              <span class="text-[11px] font-mono uppercase tracking-wider text-slate-400">EdgeFinder Composite Bias</span>
+              <h2 id="composite-label" class="text-2xl font-extrabold text-amber-400 mt-0.5">Neutral / Base Building</h2>
+            </div>
+            <div id="composite-score-pill" class="px-3.5 py-2 rounded-xl font-mono text-2xl font-extrabold bg-amber-500/15 text-amber-400 border border-amber-500/35">
+              +0.2
+            </div>
+          </div>
+
+          <!-- Dual Signal Comparison: Global XAU/USD vs India INR Gold -->
+          <div class="mt-4 grid grid-cols-2 gap-2.5">
+            <div class="p-3 rounded-xl bg-slate-950/80 border border-slate-800">
+              <div class="text-[10px] font-mono uppercase text-slate-400">Global XAU/USD Signal</div>
+              <div class="flex items-baseline justify-between mt-1">
+                <span id="global-signal-score" class="text-lg font-mono font-bold text-rose-400">-0.5</span>
+                <span id="global-signal-tag" class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-rose-500/10 text-rose-300 border border-rose-500/20">Cautious</span>
+              </div>
+              <div class="text-[10px] text-slate-500 mt-1">TIPS 2.72% caps USD bounce</div>
+            </div>
+
+            <div class="p-3 rounded-xl bg-slate-950/80 border border-amber-500/30">
+              <div class="text-[10px] font-mono uppercase text-amber-300">India INR Gold Signal</div>
+              <div class="flex items-baseline justify-between mt-1">
+                <span id="india-signal-score" class="text-lg font-mono font-bold text-emerald-400">+2.4</span>
+                <span id="india-signal-tag" class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-300 border border-emerald-500/20">Accumulate</span>
+              </div>
+              <div class="text-[10px] text-slate-400 mt-1">₹92.60 FX + 15% Duty floor</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Visual Gauge (-10 to +10) -->
+        <div class="mt-5">
+          <div class="flex justify-between text-[10px] font-mono text-slate-400 mb-1">
+            <span>-10 Strong Bear</span>
+            <span>0 Neutral</span>
+            <span>+10 Strong Bull</span>
+          </div>
+          <div class="relative h-3.5 rounded-full bg-slate-950 border border-slate-800 p-0.5 overflow-hidden">
+            <div class="w-full h-full rounded-full bg-gradient-to-r from-rose-600 via-amber-500 to-emerald-500 opacity-40"></div>
+            <div class="absolute top-0 bottom-0 left-1/2 w-0.5 bg-slate-400/70"></div>
+            <div id="gauge-needle" class="absolute top-0 bottom-0 w-3 -ml-1.5 rounded-full bg-white shadow-[0_0_10px_#fff] border-2 border-slate-950 transition-all duration-300" style="left: 51%;"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Center: Capital Deployment & Timing Verdict + Drawdown Tracker (5 cols) -->
+      <div class="lg:col-span-5 rounded-2xl bg-slate-900/90 border border-slate-800 p-5 flex flex-col justify-between">
+        <div>
+          <div class="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-800">
+            <span class="text-xs font-mono uppercase tracking-wider text-slate-400">Capital Deployment & Timing Verdict</span>
+            <span id="ath-drawdown-pill" class="px-2.5 py-0.5 rounded-full text-xs font-mono font-semibold bg-rose-500/15 text-rose-300 border border-rose-500/30">
+              -35.8% vs Jan '26 ATH ($5,598.75)
+            </span>
+          </div>
+
+          <h3 id="verdict-headline" class="text-base sm:text-lg font-bold text-white mt-3">
+            Staggered Tranche Accumulation (SIP) — Cushion Active for Indian Buyers
+          </h3>
+          <p id="verdict-body" class="text-xs sm:text-sm text-slate-300 mt-2 leading-relaxed">
+            Global XAU/USD is stabilizing after a steep 35.8% correction from its Jan 2026 peak ($5,598.75). Elevated US 10Y TIPS real yields (2.72%) prevent an immediate V-shaped USD breakout, but washed-out COT longs (+102.9k) and USD/INR at ₹92.60 create a high-value staggered entry zone for INR investors.
+          </p>
+        </div>
+
+        <!-- Deployment Grid + One-Click Macro Scenario Buttons -->
+        <div class="mt-4 pt-3 border-t border-slate-800 space-y-3">
+          <div class="grid grid-cols-3 gap-2 text-center">
+            <div class="p-2 rounded-xl bg-slate-950/80 border border-slate-800">
+              <div class="text-[10px] font-mono text-slate-400">TRANCHE SIZE</div>
+              <div id="verdict-tranche" class="text-sm font-mono font-bold text-emerald-400 mt-0.5">35% – 50%</div>
+            </div>
+            <div class="p-2 rounded-xl bg-slate-950/80 border border-slate-800">
+              <div class="text-[10px] font-mono text-slate-400">XAU BUY ZONE</div>
+              <div id="verdict-xau-zone" class="text-sm font-mono font-bold text-amber-400 mt-0.5">$3,430–$3,580</div>
+            </div>
+            <div class="p-2 rounded-xl bg-slate-950/80 border border-slate-800">
+              <div class="text-[10px] font-mono text-slate-400">MCX BUY ZONE</div>
+              <div id="verdict-mcx-zone" class="text-sm font-mono font-bold text-amber-400 mt-0.5">₹1.19L–₹1.24L</div>
+            </div>
+          </div>
+
+          <div class="flex flex-wrap items-center justify-between gap-1.5">
+            <span class="text-[11px] text-slate-400">Test Macro Scenario:</span>
+            <div class="flex flex-wrap gap-1.5">
+              <button onclick="applyScenario('anchor')" class="px-2 py-1 rounded text-[11px] font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700">Nov '26 Anchor</button>
+              <button onclick="applyScenario('dovishPivot')" class="px-2 py-1 rounded text-[11px] font-medium bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/30">Fed Cut + TIPS &lt;2%</button>
+              <button onclick="applyScenario('inrSpike')" class="px-2 py-1 rounded text-[11px] font-medium bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/30">INR ₹94 + Wedding Rush</button>
+              <button onclick="applyScenario('hawkishRout')" class="px-2 py-1 rounded text-[11px] font-medium bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/30">TIPS 3.1% + DXY 106</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Right: 5-Pillar EdgeFinder Radar Chart (3 cols) -->
+      <div class="lg:col-span-3 rounded-2xl bg-slate-900/90 border border-slate-800 p-4 flex flex-col justify-between">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-mono uppercase tracking-wider text-slate-400">5-Pillar Confluence Radar</span>
+          <span class="text-[10px] font-mono text-amber-400">-2 to +2 Scale</span>
+        </div>
+        <div class="relative w-full h-52 my-auto">
+          <canvas id="pillarRadarChart"></canvas>
+        </div>
+        <div class="text-[10px] text-slate-400 text-center">
+          Outer ring (+2) = Maximum Bullish Tailwind
+        </div>
+      </div>
+
+    </section>
+
+    <!-- 3. INDIA LANDED GOLD PRICE CALCULATOR (SPOT, MCX FUTURES & GOLD ETFS) -->
+    <section class="rounded-2xl bg-slate-900/95 border border-slate-800 overflow-hidden">
+      <div class="p-5 border-b border-slate-800 flex flex-col md:flex-row md:items-center md:justify-between gap-3 bg-gradient-to-r from-slate-900 via-slate-900 to-amber-950/20">
+        <div>
+          <div class="flex items-center gap-2">
+            <span class="px-2 py-0.5 text-[10px] font-mono font-bold uppercase rounded bg-amber-500 text-slate-950">India Parity Engine</span>
+            <h2 class="text-base sm:text-lg font-bold text-white">India Landed Gold Price Calculator (Spot, MCX Futures & Gold ETFs)</h2>
+          </div>
+          <p class="text-xs text-slate-400 mt-0.5">
+            Exact import parity formula: <span class="font-mono text-slate-300">(XAU/USD ÷ 31.1035g) × USD/INR × 10g × (1 + Customs Duty) + Local Basis/Taxes</span>
+          </p>
+        </div>
+
+        <!-- Duty Regime Quick Presets -->
+        <div class="flex flex-wrap items-center gap-2">
+          <span class="text-xs text-slate-400">Duty Regime:</span>
+          <button id="btn-duty-15" onclick="setDutyPreset(15.0)" class="px-2.5 py-1 rounded-lg text-xs font-mono font-semibold bg-amber-500 text-slate-950 transition">
+            Current 15% (10% BCD + 5% AIDC)
+          </button>
+          <button id="btn-duty-6" onclick="setDutyPreset(6.0)" class="px-2.5 py-1 rounded-lg text-xs font-mono font-semibold bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition">
+            Pre-May '26 (6% Duty)
+          </button>
+        </div>
+      </div>
+
+      <div class="p-5 grid grid-cols-1 xl:grid-cols-12 gap-6">
+        
+        <!-- Left Inputs & Sliders (5 cols) -->
+        <div class="xl:col-span-5 space-y-4 bg-slate-950/70 p-4 rounded-xl border border-slate-800">
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <!-- XAU/USD Input -->
+            <div>
+              <div class="flex justify-between text-xs mb-1">
+                <label class="text-slate-400 font-medium">XAU/USD ($/oz)</label>
+                <span id="calc-xau-lbl" class="font-mono font-bold text-amber-400">$3,595.18</span>
+              </div>
+              <input id="calc-xau-slider" type="range" min="3200" max="4400" step="5" value="3595.18" oninput="updateCalculator('xau', this.value)" class="w-full" />
+            </div>
+
+            <!-- USD/INR Input -->
+            <div>
+              <div class="flex justify-between text-xs mb-1">
+                <label class="text-slate-400 font-medium">USD/INR (₹)</label>
+                <span id="calc-inr-lbl" class="font-mono font-bold text-amber-400">₹92.60</span>
+              </div>
+              <input id="calc-inr-slider" type="range" min="88.0" max="96.0" step="0.05" value="92.60" oninput="updateCalculator('usdinr', this.value)" class="w-full" />
+            </div>
+
+            <!-- Customs Duty % -->
+            <div>
+              <div class="flex justify-between text-xs mb-1">
+                <label class="text-slate-400 font-medium">Import Duty (BCD+AIDC)</label>
+                <span id="calc-duty-lbl" class="font-mono font-bold text-orange-400">15.0%</span>
+              </div>
+              <input id="calc-duty-slider" type="range" min="0" max="20" step="0.5" value="15.0" oninput="updateCalculator('duty', this.value)" class="w-full" />
+            </div>
+
+            <!-- MCX Futures Basis / Local Premium -->
+            <div>
+              <div class="flex justify-between text-xs mb-1">
+                <label class="text-slate-400 font-medium">MCX Basis / Premium</label>
+                <span id="calc-basis-lbl" class="font-mono font-bold text-emerald-400">+₹450 / 10g</span>
+              </div>
+              <input id="calc-basis-slider" type="range" min="-1500" max="2500" step="50" value="450" oninput="updateCalculator('basis', this.value)" class="w-full" />
+            </div>
+
+            <!-- Retail Jeweller Spread -->
+            <div>
+              <div class="flex justify-between text-xs mb-1">
+                <label class="text-slate-400 font-medium">24K Bullion Spread</label>
+                <span id="calc-spread-lbl" class="font-mono font-bold text-slate-300">+₹600 / 10g</span>
+              </div>
+              <input id="calc-spread-slider" type="range" min="0" max="3000" step="50" value="600" oninput="updateCalculator('spread', this.value)" class="w-full" />
+            </div>
+
+            <!-- Gold ETF Expense Ratio & Tracking -->
+            <div>
+              <div class="flex justify-between text-xs mb-1">
+                <label class="text-slate-400 font-medium">ETF TER + Tracking</label>
+                <span id="calc-etf-lbl" class="font-mono font-bold text-blue-300">0.50% p.a.</span>
+              </div>
+              <input id="calc-etf-slider" type="range" min="0.15" max="1.20" step="0.05" value="0.50" oninput="updateCalculator('etfTer', this.value)" class="w-full" />
+            </div>
+          </div>
+
+          <!-- Step-by-Step Parity Breakdown Bar -->
+          <div class="pt-3 border-t border-slate-800 text-xs space-y-1.5 font-mono">
+            <div class="flex justify-between text-slate-400">
+              <span>1. Raw INR Parity (Ex-Duty, 10g):</span>
+              <span id="step-raw-inr" class="text-slate-200">₹1,07,037</span>
+            </div>
+            <div class="flex justify-between text-slate-400">
+              <span>2. Customs Duty Impact (<span id="step-duty-pct">15.0%</span>):</span>
+              <span id="step-duty-inr" class="text-orange-400">+₹16,056</span>
+            </div>
+            <div class="flex justify-between text-slate-300 font-semibold">
+              <span>3. Landed Spot Parity (10g, 999 Purity):</span>
+              <span id="step-landed-spot" class="text-amber-400">₹1,23,093</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Right Output Cards + XAU/INR Sensitivity Matrix (7 cols) -->
+        <div class="xl:col-span-7 flex flex-col justify-between space-y-4">
+          
+          <!-- 3 Calculated Instrument Cards -->
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <!-- Card 1: MCX Gold Futures -->
+            <div class="p-4 rounded-xl bg-slate-950/90 border border-amber-500/40 relative">
+              <div class="flex items-center justify-between text-[10px] font-mono uppercase text-amber-400">
+                <span>MCX Gold Futures</span>
+                <span>10 Grams</span>
+              </div>
+              <div id="out-mcx-price" class="text-xl sm:text-2xl font-mono font-extrabold text-white mt-1.5">₹1,23,543</div>
+              <div class="text-[11px] text-slate-400 mt-1">Landed Spot + Futures Basis</div>
+              <div id="out-mcx-duty-diff" class="mt-2 pt-2 border-t border-slate-800/80 text-[10px] font-mono text-orange-300">
+                May '26 Duty Hike Added: +₹9,633
+              </div>
+            </div>
+
+            <!-- Card 2: India 24K Physical Retail -->
+            <div class="p-4 rounded-xl bg-slate-950/90 border border-slate-800">
+              <div class="flex items-center justify-between text-[10px] font-mono uppercase text-slate-400">
+                <span>24K Physical Retail</span>
+                <span>Incl. 3% GST</span>
+              </div>
+              <div id="out-retail-price" class="text-xl sm:text-2xl font-mono font-extrabold text-white mt-1.5">₹1,27,404</div>
+              <div class="text-[11px] text-slate-400 mt-1">Excludes jeweller making charges</div>
+              <div id="out-retail-gst" class="mt-2 pt-2 border-t border-slate-800/80 text-[10px] font-mono text-slate-400">
+                Includes ₹3,711 GST (3%)
+              </div>
+            </div>
+
+            <!-- Card 3: India Gold ETF (1g & 0.01g NAV) -->
+            <div class="p-4 rounded-xl bg-slate-950/90 border border-emerald-500/30">
+              <div class="flex items-center justify-between text-[10px] font-mono uppercase text-emerald-400">
+                <span>India Gold ETF NAV</span>
+                <span>No GST / Making</span>
+              </div>
+              <div class="flex items-baseline gap-2 mt-1.5">
+                <span id="out-etf-1g" class="text-xl sm:text-2xl font-mono font-extrabold text-emerald-300">₹12,248</span>
+                <span class="text-xs font-mono text-slate-400">/ 1g</span>
+              </div>
+              <div class="text-[11px] text-slate-300 font-mono mt-1">
+                0.01g Unit (GoldBees eq): <span id="out-etf-unit" class="text-white font-bold">₹122.48</span>
+              </div>
+              <div class="mt-2 pt-2 border-t border-slate-800/80 text-[10px] font-mono text-emerald-400">
+                Saves ~₹4,920/10g vs 24K Retail
+              </div>
+            </div>
+          </div>
+
+          <!-- XAU/USD vs USD/INR Sensitivity Matrix (MCX ₹/10g) -->
+          <div class="rounded-xl bg-slate-950/80 border border-slate-800 p-3.5 overflow-x-auto">
+            <div class="flex items-center justify-between mb-2">
+              <span class="text-xs font-semibold text-white">MCX Landed Price Matrix (₹ / 10g) — XAU/USD vs. USD/INR</span>
+              <span class="text-[10px] font-mono text-slate-400">Includes Current Duty (<span id="matrix-duty-hdr">15.0%</span>) + Basis</span>
+            </div>
+            <table class="w-full text-center font-mono text-xs border-collapse">
+              <thead>
+                <tr class="text-[10px] text-slate-400 border-b border-slate-800">
+                  <th class="py-1.5 px-2 text-left">XAU \ INR</th>
+                  <th class="py-1.5 px-2">₹90.00</th>
+                  <th class="py-1.5 px-2">₹91.50</th>
+                  <th class="py-1.5 px-2 text-amber-400 bg-amber-500/10 rounded-t">₹92.60 (Spot)</th>
+                  <th class="py-1.5 px-2">₹94.00</th>
+                  <th class="py-1.5 px-2">₹95.50</th>
+                </tr>
+              </thead>
+              <tbody id="sensitivity-matrix-body" class="divide-y divide-slate-800/60 text-[11px]">
+                <!-- Dynamically populated -->
+              </tbody>
+            </table>
+          </div>
+
+        </div>
+      </div>
+    </section>
+
+    <!-- 4. A1 EDGEFINDER MULTI-CATEGORY INDICATOR MATRIX (18 INDICATORS ACROSS 5 PILLARS) -->
+    <section class="rounded-2xl bg-slate-900/95 border border-slate-800 overflow-hidden">
+      <div class="p-5 border-b border-slate-800 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+        <div>
+          <div class="flex items-center gap-2">
+            <h2 class="text-base sm:text-lg font-bold text-white">A1 EdgeFinder Multi-Category Scoring Matrix (18 Indicators • 5 Pillars)</h2>
+            <span class="px-2 py-0.5 text-[10px] font-mono rounded bg-slate-800 text-amber-400 border border-slate-700">Interactive Override</span>
+          </div>
+          <p class="text-xs text-slate-400 mt-0.5">
+            Adjust any indicator’s score (-2 Strong Bearish to +2 Strong Bullish) to simulate macro shifts and recompute Global & India EdgeFinder signals.
+          </p>
+        </div>
+
+        <!-- Pillar Filter Tabs -->
+        <div class="flex flex-wrap gap-1.5 bg-slate-950 p-1 rounded-xl border border-slate-800 text-xs">
+          <button onclick="setPillarFilter('ALL')" id="tab-pillar-ALL" class="pillar-tab px-3 py-1.5 rounded-lg font-semibold bg-amber-500 text-slate-950 transition">All (18)</button>
+          <button onclick="setPillarFilter('US_MACRO')" id="tab-pillar-US_MACRO" class="pillar-tab px-3 py-1.5 rounded-lg font-medium text-slate-400 hover:text-white transition">1. US Macro (35%)</button>
+          <button onclick="setPillarFilter('FED_SPEAK')" id="tab-pillar-FED_SPEAK" class="pillar-tab px-3 py-1.5 rounded-lg font-medium text-slate-400 hover:text-white transition">2. Fed Rhetoric (15%)</button>
+          <button onclick="setPillarFilter('POSITIONING')" id="tab-pillar-POSITIONING" class="pillar-tab px-3 py-1.5 rounded-lg font-medium text-slate-400 hover:text-white transition">3. COT & Flows (20%)</button>
+          <button onclick="setPillarFilter('TECHNICAL')" id="tab-pillar-TECHNICAL" class="pillar-tab px-3 py-1.5 rounded-lg font-medium text-slate-400 hover:text-white transition">4. Tech & Season (15%)</button>
+          <button onclick="setPillarFilter('INDIA_FX')" id="tab-pillar-INDIA_FX" class="pillar-tab px-3 py-1.5 rounded-lg font-medium text-slate-400 hover:text-white transition">5. India & FX (15%)</button>
+        </div>
+      </div>
+
+      <!-- 5 Pillar Summary Strip -->
+      <div id="pillar-summary-strip" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 p-4 bg-slate-950/60 border-b border-slate-800">
+        <!-- Populated dynamically -->
+      </div>
+
+      <!-- Indicator Table -->
+      <div class="overflow-x-auto">
+        <table class="w-full text-left border-collapse">
+          <thead>
+            <tr class="border-b border-slate-800 bg-slate-950/80 text-[10px] font-mono uppercase tracking-wider text-slate-400">
+              <th class="py-3 px-4">Indicator & Price Discovery Logic</th>
+              <th class="py-3 px-3">Pillar</th>
+              <th class="py-3 px-3">Current Reading</th>
+              <th class="py-3 px-3 hidden md:table-cell">Benchmark / Threshold</th>
+              <th class="py-3 px-3 text-center">Trend</th>
+              <th class="py-3 px-4 text-center">Override Score (-2 to +2)</th>
+              <th class="py-3 px-4 text-right">Signal</th>
+            </tr>
+          </thead>
+          <tbody id="edgefinder-matrix-body" class="divide-y divide-slate-800/70 text-xs sm:text-sm">
+            <!-- Populated dynamically -->
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- 5. FED RHETORIC & FOMC SENTIMENT SCANNER + DRAWDOWN RECOVERY CHART -->
+    <section class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+      
+      <!-- Left: Interactive Fed Speak Sentiment Scanner (5 cols) -->
+      <div class="lg:col-span-5 rounded-2xl bg-slate-900/95 border border-slate-800 p-5 flex flex-col justify-between">
+        <div>
+          <div class="flex items-center justify-between gap-2 pb-3 border-b border-slate-800">
+            <div>
+              <h3 class="text-base font-bold text-white">Fed Rhetoric & FOMC Sentiment Scanner</h3>
+              <p class="text-xs text-slate-400">Interactive hawk/dove tracker feeding directly into Pillar 2</p>
+            </div>
+            <div class="text-right">
+              <span class="text-[10px] font-mono uppercase text-slate-400 block">Fed Tone Score</span>
+              <span id="fed-tone-badge" class="px-2.5 py-0.5 rounded font-mono text-sm font-bold bg-amber-500/15 text-amber-400 border border-amber-500/30">
+                -0.20 (Balanced)
+              </span>
+            </div>
+          </div>
+
+          <div id="fed-speakers-list" class="mt-4 space-y-3">
+            <!-- Populated dynamically -->
+          </div>
+        </div>
+
+        <div class="mt-4 pt-3 border-t border-slate-800 flex items-center justify-between text-[11px] text-slate-400">
+          <span>Slide any official’s stance (-2 Hawkish to +2 Dovish) to update Pillar 2 automatically.</span>
+          <button onclick="resetFedSpeakers()" class="text-amber-400 hover:underline font-mono">Reset Fed</button>
+        </div>
+      </div>
+
+      <!-- Right: 2026 Peak-to-Rout Trajectory & Historical Drawdown Chart (7 cols) -->
+      <div class="lg:col-span-7 rounded-2xl bg-slate-900/95 border border-slate-800 p-5 flex flex-col justify-between">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+          <div>
+            <h3 class="text-base font-bold text-white">2026 Gold Rout & Price Discovery Trajectory (XAU/USD vs. MCX ₹)</h3>
+            <p class="text-xs text-slate-400">Tracking Jan 2026 ATH ($5,598.75) → Oct '26 Rout Low ($3,426.73) → Nov '26 Stabilization</p>
+          </div>
+          <div class="flex items-center gap-3 text-xs font-mono">
+            <span class="flex items-center gap-1.5 text-amber-400"><span class="w-2.5 h-2.5 rounded-full bg-amber-400"></span> XAU/USD ($)</span>
+            <span class="flex items-center gap-1.5 text-emerald-400"><span class="w-2.5 h-2.5 rounded-full bg-emerald-400"></span> MCX (₹k/10g)</span>
+          </div>
+        </div>
+
+        <div class="relative w-full h-72">
+          <canvas id="drawdownTrajectoryChart"></canvas>
+        </div>
+
+        <div class="mt-3 pt-3 border-t border-slate-800 grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs font-mono">
+          <div class="p-2 rounded-lg bg-slate-950/70 border border-slate-800">
+            <span class="text-slate-400 block text-[10px]">JAN 2026 PEAK</span>
+            <span class="text-white font-bold">$5,598.75 / ₹1,54.8k</span>
+          </div>
+          <div class="p-2 rounded-lg bg-slate-950/70 border border-slate-800">
+            <span class="text-slate-400 block text-[10px]">52W ROUT LOW</span>
+            <span class="text-rose-400 font-bold">$3,426.73 / ₹1,15.2k</span>
+          </div>
+          <div class="p-2 rounded-lg bg-slate-950/70 border border-slate-800">
+            <span class="text-slate-400 block text-[10px]">INR CUSHION ALPHA</span>
+            <span class="text-emerald-400 font-bold">+11.2% Outperformance</span>
+          </div>
+        </div>
+      </div>
+
+    </section>
+
+  </main>
+
+  <!-- 6. DATA FEED & LIVE API INTEGRATION BLUEPRINT MODAL -->
+  <div id="api-modal" class="fixed inset-0 z-50 hidden bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-slate-900 border border-slate-700 rounded-2xl max-w-3xl w-full max-h-[90vh] overflow-y-auto shadow-2xl">
+      <div class="p-5 border-b border-slate-800 flex items-center justify-between sticky top-0 bg-slate-900 z-10">
+        <div>
+          <span class="text-[10px] font-mono uppercase tracking-wider text-amber-400">Live Data Architecture</span>
+          <h3 class="text-lg font-bold text-white">Connect Real-Time Market & Macro APIs</h3>
+        </div>
+        <button onclick="toggleApiModal(false)" class="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>
+        </button>
+      </div>
+
+      <div class="p-5 space-y-5 text-xs sm:text-sm">
+        <p class="text-slate-300 leading-relaxed">
+          Enter free/low-cost API keys below (stored locally in your browser's <code class="font-mono text-amber-300">localStorage</code>) to fetch live spot quotes, US 10Y TIPS real yields, and weekly CFTC COT positioning directly into this terminal.
+        </p>
+
+        <!-- API Key Form -->
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div class="p-3.5 rounded-xl bg-slate-950 border border-slate-800 space-y-2">
+            <div class="flex items-center justify-between">
+              <label class="font-semibold text-white">1. TwelveData / GoldAPI Key</label>
+              <span class="text-[10px] font-mono text-emerald-400">XAU/USD & USD/INR</span>
+            </div>
+            <input id="input-twelvedata-key" type="password" placeholder="Enter TwelveData API Key..." class="w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 font-mono text-xs text-white focus:border-amber-500 focus:outline-none" />
+            <p class="text-[11px] text-slate-400">Endpoint: <code class="text-slate-300">api.twelvedata.com/price?symbol=XAU/USD,USD/INR</code></p>
+          </div>
+
+          <div class="p-3.5 rounded-xl bg-slate-950 border border-slate-800 space-y-2">
+            <div class="flex items-center justify-between">
+              <label class="font-semibold text-white">2. St. Louis FRED API Key</label>
+              <span class="text-[10px] font-mono text-blue-400">DFII10 (TIPS) & DFF</span>
+            </div>
+            <input id="input-fred-key" type="password" placeholder="Enter FRED 32-char API Key..." class="w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 font-mono text-xs text-white focus:border-amber-500 focus:outline-none" />
+            <p class="text-[11px] text-slate-400">Series: <code class="text-slate-300">DFII10</code> (10Y Real Yield), <code class="text-slate-300">DTWEXBGS</code> (DXY)</p>
+          </div>
+        </div>
+
+        <!-- Free Zero-Key Public Endpoints Blueprint -->
+        <div class="p-4 rounded-xl bg-slate-950/90 border border-slate-800 space-y-2.5">
+          <h4 class="font-bold text-amber-400 text-xs uppercase font-mono">Zero-Key Public Data Endpoints & Architecture Blueprint</h4>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+            <div class="p-2.5 rounded-lg bg-slate-900 border border-slate-800">
+              <div class="font-semibold text-white">3. CFTC COT Socrata Open API (Free)</div>
+              <div class="font-mono text-[10px] text-slate-400 mt-1 break-all">publicreporting.cftc.gov/resource/72hh-3qpy.json?cftc_contract_market_code=088691</div>
+              <div class="text-[11px] text-emerald-400 mt-1">Weekly Disaggregated Managed Money Net Longs (No Key Needed)</div>
+            </div>
+            <div class="p-2.5 rounded-lg bg-slate-900 border border-slate-800">
+              <div class="font-semibold text-white">4. Fed RSS & NSE/MCX Parity Feed</div>
+              <div class="font-mono text-[10px] text-slate-400 mt-1">federalreserve.gov/feeds/speeches.xml + NSE Gold ETF NAV</div>
+              <div class="text-[11px] text-amber-300 mt-1">NLP keyword scorer maps hawkish/dovish terms to Pillar 2</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Status Feedback Box -->
+        <div id="api-status-msg" class="hidden p-3 rounded-xl font-mono text-xs bg-slate-950 border border-slate-800 text-slate-300"></div>
+
+        <!-- Modal Footer Actions -->
+        <div class="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-slate-800">
+          <button onclick="saveApiKeys()" class="px-4 py-2 rounded-xl text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-white border border-slate-700 transition">
+            Save Keys Locally
+          </button>
+          <button onclick="fetchLiveMarketData()" class="px-4 py-2 rounded-xl text-xs font-bold bg-amber-500 hover:bg-amber-400 text-slate-950 transition">
+            Fetch Live Data Now
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // =========================================================================
+    // 1. NOVEMBER 26, 2026 ANCHOR DATA MODEL (18 INDICATORS ACROSS 5 PILLARS)
+    // =========================================================================
+    const PILLARS = {
+      US_MACRO:    { name: 'US Macro & Rates',     short: 'US Macro',    weight: 0.35 },
+      FED_SPEAK:   { name: 'Fed Rhetoric & FOMC',  short: 'Fed Rhetoric',weight: 0.15 },
+      POSITIONING: { name: 'COT & Inst. Flows',    short: 'COT & Flows', weight: 0.20 },
+      TECHNICAL:   { name: 'Tech & Seasonality',   short: 'Tech/Season', weight: 0.15 },
+      INDIA_FX:    { name: 'India Domestic & FX',  short: 'India & FX',  weight: 0.15 }
+    };
+
+    const ANCHOR_FED_SPEAKERS = [
+      { id: 'powell',   name: 'Jerome Powell',   role: 'Fed Chair (Voter)',     score: 0,  quote: '“Policy is well positioned; we are watching real yields and labor cooling carefully.”' },
+      { id: 'waller',   name: 'Chris Waller',    role: 'Fed Governor (Voter)',  score: -1, quote: '“Sticky services inflation warrants patience before accelerating rate reductions.”' },
+      { id: 'williams', name: 'John Williams',   role: 'NY Fed Pres (Voter)',   score: 0,  quote: '“Current 3.75%–4.00% target band remains moderately restrictive.”' },
+      { id: 'bowman',   name: 'Michelle Bowman', role: 'Fed Governor (Voter)',  score: -1, quote: '“Upside inflation risks remain; premature easing could reignite price pressures.”' },
+      { id: 'goolsbee', name: 'Austan Goolsbee', role: 'Chicago Fed (Voter)',   score: 1,  quote: '“With real rates near 2.7%, policy is tightening passively as inflation eases.”' }
+    ];
+
+    const ANCHOR_INDICATORS = [
+      // PILLAR 1: US MACRO & RATES (35% weight - 5 indicators)
+      {
+        id: 'tips_yield', pillar: 'US_MACRO', name: 'US 10Y TIPS Real Yield (DFII10)',
+        reading: '2.72%', benchmark: '2.00% Neutral', trend: 'UP', score: -2,
+        logic: 'Primary global gold driver: 2.72% real yield creates heavy opportunity cost for non-yielding XAU/USD.'
+      },
+      {
+        id: 'dxy_index', pillar: 'US_MACRO', name: 'US Dollar Index (DXY)',
+        reading: '103.80', benchmark: '103.40 (200D SMA)', trend: 'FLAT', score: 0,
+        logic: 'Consolidating near 103.80; breakdown below 102.50 needed to unlock global XAU/USD upside.'
+      },
+      {
+        id: 'fed_funds', pillar: 'US_MACRO', name: 'Fed Funds Target Trajectory',
+        reading: '3.75%–4.00%', benchmark: 'Eff: 3.88%', trend: 'DOWN', score: 0,
+        logic: 'Easing cycle paused temporarily after 2026 adjustments; market awaits Dec FOMC dot plot.'
+      },
+      {
+        id: 'us_core_pce', pillar: 'US_MACRO', name: 'US Core PCE & CPI Inflation',
+        reading: '2.6% YoY', benchmark: '2.0% Fed Target', trend: 'DOWN', score: 1,
+        logic: 'Gradual disinflation keeps real rates restrictive, creating room for eventual Fed cuts.'
+      },
+      {
+        id: 'us_nfp', pillar: 'US_MACRO', name: 'US NFP & Unemployment Trend',
+        reading: '+155k / 4.2%', benchmark: '+175k Consensus', trend: 'DOWN', score: 1,
+        logic: 'Softening labor market momentum builds a medium-term floor under precious metals.'
+      },
+
+      // PILLAR 2: FED RHETORIC & FOMC SENTIMENT SCANNER (15% weight - 3 indicators)
+      {
+        id: 'fed_speak_agg', pillar: 'FED_SPEAK', name: 'FOMC Speaker Sentiment Index',
+        reading: '-0.20 (Balanced)', benchmark: '0.00 Neutral', trend: 'FLAT', score: 0,
+        logic: 'Auto-synced with the Fed Rhetoric Scanner below (Powell, Waller, Williams, Bowman, Goolsbee).'
+      },
+      {
+        id: 'fomc_cut_prob', pillar: 'FED_SPEAK', name: 'CME FedWatch 6M Cut Pricing',
+        reading: '42 bps Priced', benchmark: '50 bps Neutral', trend: 'FLAT', score: 0,
+        logic: 'OIS futures price less than two 25bps cuts over the next two quarters.'
+      },
+      {
+        id: 'beige_book', pillar: 'FED_SPEAK', name: 'Fed Beige Book Growth Tone',
+        reading: 'Modest / Cooling', benchmark: 'Moderate Growth', trend: 'DOWN', score: 1,
+        logic: 'Regional districts report slower manufacturing and consumer discretionary spending.'
+      },
+
+      // PILLAR 3: INSTITUTIONAL & RETAIL POSITIONING (20% weight - 4 indicators)
+      {
+        id: 'cot_net', pillar: 'POSITIONING', name: 'CFTC Managed Money Net Longs',
+        reading: '+102,942 Cts', benchmark: 'Down from +285k Peak', trend: 'DOWN', score: 1,
+        logic: 'Speculative leverage from the Jan 2026 peak has been flushed out, reducing liquidation risk.'
+      },
+      {
+        id: 'cot_index', pillar: 'POSITIONING', name: 'COT 3-Year Percentile Index',
+        reading: '32.6 / 100', benchmark: '<30 Oversold Buy', trend: 'DOWN', score: 1,
+        logic: 'Washed-out neutral reading indicates institutions are under-allocated ahead of 2027.'
+      },
+      {
+        id: 'global_etf', pillar: 'POSITIONING', name: 'Global Gold ETF Flows (GLD/IAU)',
+        reading: '-6.4t / Wk', benchmark: 'Slowing Outflows', trend: 'UP', score: 0,
+        logic: 'Western ETF redemptions have slowed sharply compared to the October rout.'
+      },
+      {
+        id: 'central_banks', pillar: 'POSITIONING', name: 'WGC Central Bank Net Buying',
+        reading: '+238t / Qtr', benchmark: '200t 5Y Avg', trend: 'UP', score: 2,
+        logic: 'Sovereign reserve diversification (RBI, PBoC, NBP) absorbs physical supply on dips.'
+      },
+      {
+        id: 'retail_contrarian', pillar: 'POSITIONING', name: 'Retail Sentiment (Contrarian)',
+        reading: '31% Bullish', benchmark: '<35% Contrarian Buy', trend: 'DOWN', score: 1,
+        logic: 'Elevated retail pessimism after a 35.8% drawdown historically precedes base formations.'
+      },
+
+      // PILLAR 4: TECHNICALS & SEASONALITY (15% weight - 3 indicators)
+      {
+        id: 'dist_200dma', pillar: 'TECHNICAL', name: 'XAU/USD vs. 200-Day Moving Avg',
+        reading: '-4.2% Below', benchmark: '200DMA: $3,752', trend: 'DOWN', score: -1,
+        logic: 'Trading below 200-DMA keeps trend-following CTAs cautious until $3,750 is reclaimed.'
+      },
+      {
+        id: 'weekly_rsi', pillar: 'TECHNICAL', name: 'Weekly RSI (14) & 52w Low Hold',
+        reading: '36.8 (Defending $3,426)', benchmark: '30 Oversold Floor', trend: 'UP', score: 1,
+        logic: 'Price defended the $3,426.73 52-week low and $3,500 psychological support.'
+      },
+      {
+        id: 'seasonality_nov_feb', pillar: 'TECHNICAL', name: 'Nov–Feb Seasonal Window',
+        reading: '+3.4% 10Y Avg', benchmark: '80% Win Rate', trend: 'UP', score: 2,
+        logic: 'Peak Indian wedding season + Lunar New Year restocking creates strong physical tailwinds.'
+      },
+
+      // PILLAR 5: INDIA DOMESTIC & FX OVERLAY (15% weight - 2 indicators)
+      {
+        id: 'usd_inr_trend', pillar: 'INDIA_FX', name: 'USD/INR Spot & RBI FX Cushion',
+        reading: '₹92.60', benchmark: 'Range ₹92.24–₹92.75', trend: 'UP', score: 2,
+        logic: 'Rupee depreciation near ₹92.60 shields Indian gold holders from global USD drawdowns.'
+      },
+      {
+        id: 'india_duty_etf', pillar: 'INDIA_FX', name: '15% Duty Parity & AMFI ETF Inflows',
+        reading: '15% Duty + ₹1,420Cr Inflow', benchmark: 'May ’26 Hike Active', trend: 'UP', score: 1,
+        logic: '10% BCD + 5% AIDC elevates landed floor; Indian Gold ETFs continue steady SIP inflows.'
+      }
+    ];
+
+    // =========================================================================
+    // 2. STATE MANAGEMENT
+    // =========================================================================
+    let state = {
+      xau: 3595.18,
+      usdinr: 92.60,
+      tips: 2.72,
+      dxy: 103.80,
+      duty: 15.0,
+      basis: 450,
+      spread: 600,
+      etfTer: 0.50,
+      pillarFilter: 'ALL',
+      livePulse: false,
+      pulseTimer: null,
+      indicators: JSON.parse(JSON.stringify(ANCHOR_INDICATORS)),
+      fedSpeakers: JSON.parse(JSON.stringify(ANCHOR_FED_SPEAKERS))
+    };
+
+    let radarChart = null;
+    let trajectoryChart = null;
+
+    // =========================================================================
+    // 3. SCORING & PARITY CALCULATION ENGINE
+    // =========================================================================
+    function calculateEdgeFinderScores() {
+      // Sync Fed Speaker aggregate into Pillar 2 indicator
+      const avgFed = state.fedSpeakers.reduce((acc, s) => acc + s.score, 0) / state.fedSpeakers.length;
+      const fedInd = state.indicators.find(i => i.id === 'fed_speak_agg');
+      if (fedInd) {
+        fedInd.score = Math.round(avgFed);
+        const toneLabel = avgFed > 0.25 ? 'Dovish' : avgFed < -0.25 ? 'Hawkish' : 'Balanced';
+        fedInd.reading = `${avgFed >= 0 ? '+' : ''}${avgFed.toFixed(2)} (${toneLabel})`;
+      }
+
+      const pillarScores = {};
+      let weightedComposite = 0;
+
+      Object.keys(PILLARS).forEach(pKey => {
+        const items = state.indicators.filter(i => i.pillar === pKey);
+        const avg = items.reduce((sum, item) => sum + item.score, 0) / items.length; // -2 to +2
+        pillarScores[pKey] = Number(avg.toFixed(2));
+        weightedComposite += avg * PILLARS[pKey].weight;
+      });
+
+      // Convert -2..+2 weighted sum to -10..+10 EdgeFinder scale
+      const globalScore = Number((weightedComposite * 5).toFixed(1));
+
+      // India INR Gold Score: Incorporates extra FX cushion & domestic duty/demand boost
+      const inrBoost = state.usdinr >= 92.0 ? 2.2 : state.usdinr >= 90.0 ? 1.2 : 0.0;
+      const dutyFloorBoost = state.duty >= 15.0 ? 0.5 : 0.0;
+      const indiaScore = Number(Math.min(10, Math.max(-10, globalScore + inrBoost + dutyFloorBoost)).toFixed(1));
+
+      // Blended Composite (60% Global / 40% India FX Overlay)
+      const compositeScore = Number(((globalScore * 0.6) + (indiaScore * 0.4)).toFixed(1));
+
+      return { pillarScores, globalScore, indiaScore, compositeScore, avgFed };
+    }
+
+    function calculateIndiaParity(xauVal = state.xau, inrVal = state.usdinr, dutyPct = state.duty, basisVal = state.basis) {
+      // 1 Troy Ounce = 31.1035 Grams
+      const rawInr10g = (xauVal / 31.1035) * inrVal * 10;
+      const dutyAmount = rawInr10g * (dutyPct / 100);
+      const landedSpot10g = rawInr10g + dutyAmount;
+      const mcxFutures10g = landedSpot10g + basisVal;
+      const retailBeforeGst = landedSpot10g + state.spread;
+      const gstAmount = retailBeforeGst * 0.03;
+      const retail24k10g = retailBeforeGst + gstAmount;
+
+      // Gold ETF (No GST, no making charges, tracks landed spot minus ~0.5% annual TER/tracking)
+      const etf10g = landedSpot10g * (1 - (state.etfTer / 100));
+      const etf1g = etf10g / 10;
+      const etf001g = etf1g / 100;
+
+      // Difference vs pre-May 2026 6% duty
+      const preMayLanded = rawInr10g * 1.06 + basisVal;
+      const dutyHikeDelta = mcxFutures10g - preMayLanded;
+
+      return {
+        rawInr10g,
+        dutyAmount,
+        landedSpot10g,
+        mcxFutures10g,
+        gstAmount,
+        retail24k10g,
+        etf1g,
+        etf001g,
+        dutyHikeDelta
+      };
+    }
+
+    function formatINR(num) {
+      return '₹' + Math.round(num).toLocaleString('en-IN');
+    }
+
+    // =========================================================================
+    // 4. MASTER RENDER PIPELINE
+    // =========================================================================
+    function renderDashboard() {
+      const { pillarScores, globalScore, indiaScore, compositeScore, avgFed } = calculateEdgeFinderScores();
+      const parity = calculateIndiaParity();
+
+      // A. Update Hero Composite & Dual Signals
+      const compPill = document.getElementById('composite-score-pill');
+      const compLbl = document.getElementById('composite-label');
+      const needle = document.getElementById('gauge-needle');
+
+      compPill.textContent = `${compositeScore >= 0 ? '+' : ''}${compositeScore.toFixed(1)}`;
+      const gaugePct = Math.min(98, Math.max(2, ((compositeScore + 10) / 20) * 100));
+      needle.style.left = `${gaugePct}%`;
+
+      if (compositeScore >= 3.5) {
+        compLbl.textContent = 'Strong Bullish Confluence';
+        compLbl.className = 'text-2xl font-extrabold text-emerald-400 mt-0.5';
+        compPill.className = 'px-3.5 py-2 rounded-xl font-mono text-2xl font-extrabold bg-emerald-500/15 text-emerald-400 border border-emerald-500/40';
+      } else if (compositeScore >= 1.2) {
+        compLbl.textContent = 'Bullish / Accumulate';
+        compLbl.className = 'text-2xl font-extrabold text-emerald-300 mt-0.5';
+        compPill.className = 'px-3.5 py-2 rounded-xl font-mono text-2xl font-extrabold bg-emerald-500/10 text-emerald-300 border border-emerald-500/30';
+      } else if (compositeScore > -1.5) {
+        compLbl.textContent = 'Neutral / Base Building';
+        compLbl.className = 'text-2xl font-extrabold text-amber-400 mt-0.5';
+        compPill.className = 'px-3.5 py-2 rounded-xl font-mono text-2xl font-extrabold bg-amber-500/15 text-amber-400 border border-amber-500/35';
+      } else {
+        compLbl.textContent = 'Bearish / Macro Headwind';
+        compLbl.className = 'text-2xl font-extrabold text-rose-400 mt-0.5';
+        compPill.className = 'px-3.5 py-2 rounded-xl font-mono text-2xl font-extrabold bg-rose-500/15 text-rose-400 border border-rose-500/35';
+      }
+
+      // Dual Signal Cards
+      const gScoreEl = document.getElementById('global-signal-score');
+      const gTagEl = document.getElementById('global-signal-tag');
+      gScoreEl.textContent = `${globalScore >= 0 ? '+' : ''}${globalScore.toFixed(1)}`;
+      gScoreEl.className = `text-lg font-mono font-bold ${globalScore >= 1 ? 'text-emerald-400' : globalScore <= -1 ? 'text-rose-400' : 'text-amber-400'}`;
+      gTagEl.textContent = globalScore >= 1.5 ? 'Bullish' : globalScore <= -1.0 ? 'Cautious' : 'Neutral';
+
+      const iScoreEl = document.getElementById('india-signal-score');
+      const iTagEl = document.getElementById('india-signal-tag');
+      iScoreEl.textContent = `${indiaScore >= 0 ? '+' : ''}${indiaScore.toFixed(1)}`;
+      iScoreEl.className = `text-lg font-mono font-bold ${indiaScore >= 1.5 ? 'text-emerald-400' : indiaScore <= -1 ? 'text-rose-400' : 'text-amber-400'}`;
+      iTagEl.textContent = indiaScore >= 2.0 ? 'Accumulate' : indiaScore <= -1.0 ? 'Wait' : 'SIP Zone';
+
+      // Drawdown vs Jan 2026 ATH ($5,598.75)
+      const ath = 5598.75;
+      const ddPct = (((state.xau - ath) / ath) * 100).toFixed(1);
+      document.getElementById('ath-drawdown-pill').textContent = `${ddPct}% vs Jan '26 ATH ($5,598.75)`;
+
+      // Verdict Box
+      const vHead = document.getElementById('verdict-headline');
+      const vBody = document.getElementById('verdict-body');
+      const vTranche = document.getElementById('verdict-tranche');
+      if (compositeScore >= 3.0) {
+        vHead.textContent = 'High-Conviction Buy — Deploy Core & Momentum Tranches';
+        vBody.textContent = 'US real yields and DXY headwinds have eased while seasonal Nov–Feb demand and central bank buying accelerate. Favor Gold ETFs or MCX dips.';
+        vTranche.textContent = '70% – 90%';
+      } else if (compositeScore <= -2.0) {
+        vHead.textContent = 'Defensive Mode — Real Yields & DXY Pressuring Spot';
+        vBody.textContent = 'Hawkish Fed rhetoric and elevated TIPS real yields dominate price discovery. Limit exposure to small automated SIPs near $3,426 52w support.';
+        vTranche.textContent = '10% – 20%';
+      } else {
+        vHead.textContent = 'Staggered Tranche Accumulation (SIP) — Cushion Active for Indian Buyers';
+        vBody.textContent = `Global XAU/USD is stabilizing after a ${Math.abs(ddPct)}% correction from its Jan 2026 peak ($5,598.75). Elevated US 10Y TIPS real yields (${state.tips.toFixed(2)}%) prevent an immediate V-shaped USD breakout, but washed-out COT longs (+102.9k) and USD/INR at ₹${state.usdinr.toFixed(2)} create a high-value staggered entry zone for INR investors.`;
+        vTranche.textContent = '35% – 50%';
+      }
+
+      // B. Update India Landed Gold Calculator Outputs
+      document.getElementById('ticker-duty-display').textContent = state.duty.toFixed(1);
+      document.getElementById('calc-xau-lbl').textContent = `$${state.xau.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+      document.getElementById('calc-inr-lbl').textContent = `₹${state.usdinr.toFixed(2)}`;
+      document.getElementById('calc-duty-lbl').textContent = `${state.duty.toFixed(1)}%`;
+      document.getElementById('calc-basis-lbl').textContent = `${state.basis >= 0 ? '+' : ''}₹${state.basis} / 10g`;
+      document.getElementById('calc-spread-lbl').textContent = `+₹${state.spread} / 10g`;
+      document.getElementById('calc-etf-lbl').textContent = `${state.etfTer.toFixed(2)}% p.a.`;
+
+      document.getElementById('step-raw-inr').textContent = formatINR(parity.rawInr10g);
+      document.getElementById('step-duty-pct').textContent = `${state.duty.toFixed(1)}%`;
+      document.getElementById('step-duty-inr').textContent = `+${formatINR(parity.dutyAmount)}`;
+      document.getElementById('step-landed-spot').textContent = formatINR(parity.landedSpot10g);
+
+      document.getElementById('out-mcx-price').textContent = formatINR(parity.mcxFutures10g);
+      document.getElementById('out-mcx-duty-diff').textContent = state.duty > 6
+        ? `May '26 Duty Hike Added: +${formatINR(parity.dutyHikeDelta)}`
+        : `At Pre-May '26 6% Duty Baseline`;
+
+      document.getElementById('out-retail-price').textContent = formatINR(parity.retail24k10g);
+      document.getElementById('out-retail-gst').textContent = `Includes ${formatINR(parity.gstAmount)} GST (3%)`;
+
+      document.getElementById('out-etf-1g').textContent = formatINR(parity.etf1g);
+      document.getElementById('out-etf-unit').textContent = `₹${parity.etf001g.toFixed(2)}`;
+      document.getElementById('matrix-duty-hdr').textContent = `${state.duty.toFixed(1)}%`;
+
+      renderSensitivityMatrix();
+
+      // C. Render Pillar Strip & 18-Indicator Matrix
+      renderPillarStrip(pillarScores);
+      renderIndicatorMatrix();
+
+      // D. Render Fed Speakers
+      renderFedSpeakers(avgFed);
+
+      // E. Update Charts
+      if (radarChart) {
+        radarChart.data.datasets[0].data = [
+          pillarScores.US_MACRO,
+          pillarScores.FED_SPEAK,
+          pillarScores.POSITIONING,
+          pillarScores.TECHNICAL,
+          pillarScores.INDIA_FX
+        ];
+        radarChart.update();
+      }
+      if (trajectoryChart) {
+        trajectoryChart.data.datasets[0].data[10] = state.xau;
+        trajectoryChart.data.datasets[1].data[10] = Number((parity.mcxFutures10g / 1000).toFixed(1));
+        trajectoryChart.update();
+      }
+    }
+
+    function renderSensitivityMatrix() {
+      const xauSteps = [3300, 3450, state.xau, 3850, 4100];
+      const inrSteps = [90.00, 91.50, state.usdinr, 94.00, 95.50];
+      const tbody = document.getElementById('sensitivity-matrix-body');
+
+      tbody.innerHTML = xauSteps.map((xVal, rIdx) => {
+        const isCurrentXau = rIdx === 2;
+        const cells = inrSteps.map((iVal, cIdx) => {
+          const p = calculateIndiaParity(xVal, iVal, state.duty, state.basis);
+          const isCenter = isCurrentXau && cIdx === 2;
+          const isSpotCol = cIdx === 2;
+          let cellCls = 'py-1.5 px-2 text-slate-300';
+          if (isCenter) cellCls = 'py-1.5 px-2 font-bold text-slate-950 bg-amber-400 rounded';
+          else if (isSpotCol || isCurrentXau) cellCls = 'py-1.5 px-2 font-semibold text-amber-300 bg-amber-500/10';
+          return `<td class="${cellCls}">${formatINR(p.mcxFutures10g)}</td>`;
+        }).join('');
+
+        return `
+          <tr class="${isCurrentXau ? 'bg-amber-500/5' : ''}">
+            <td class="py-1.5 px-2 text-left font-semibold ${isCurrentXau ? 'text-amber-400' : 'text-slate-400'}">
+              $${Math.round(xVal).toLocaleString()}
+            </td>
+            ${cells}
+          </tr>
+        `;
+      }).join('');
+    }
+
+    function renderPillarStrip(pillarScores) {
+      const container = document.getElementById('pillar-summary-strip');
+      container.innerHTML = Object.keys(PILLARS).map(key => {
+        const meta = PILLARS[key];
+        const sc = pillarScores[key];
+        const color = sc >= 0.6 ? 'text-emerald-400 border-emerald-500/30 bg-emerald-500/10'
+                    : sc <= -0.6 ? 'text-rose-400 border-rose-500/30 bg-rose-500/10'
+                    : 'text-amber-400 border-amber-500/30 bg-amber-500/10';
+        return `
+          <div class="p-2.5 rounded-xl bg-slate-900 border border-slate-800 flex items-center justify-between">
+            <div>
+              <div class="text-[11px] font-bold text-white">${meta.short}</div>
+              <div class="text-[10px] font-mono text-slate-400">Weight: ${(meta.weight * 100).toFixed(0)}%</div>
+            </div>
+            <span class="px-2 py-1 rounded-lg font-mono text-xs font-bold border ${color}">
+              ${sc >= 0 ? '+' : ''}${sc.toFixed(1)}
+            </span>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function renderIndicatorMatrix() {
+      const tbody = document.getElementById('edgefinder-matrix-body');
+      const filtered = state.indicators.filter(i => state.pillarFilter === 'ALL' || i.pillar === state.pillarFilter);
+
+      tbody.innerHTML = filtered.map(ind => {
+        const trendIcon = ind.trend === 'UP'
+          ? `<span class="text-emerald-400 font-mono">▲</span>`
+          : ind.trend === 'DOWN'
+          ? `<span class="text-rose-400 font-mono">▼</span>`
+          : `<span class="text-slate-400 font-mono">▶</span>`;
+
+        let badgeCls = 'bg-slate-800 text-slate-300 border-slate-700';
+        if (ind.score === 2) badgeCls = 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40';
+        else if (ind.score === 1) badgeCls = 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30';
+        else if (ind.score === -1) badgeCls = 'bg-rose-500/10 text-rose-400 border-rose-500/30';
+        else if (ind.score === -2) badgeCls = 'bg-rose-500/20 text-rose-300 border-rose-500/40';
+
+        return `
+          <tr class="hover:bg-slate-800/40 transition-colors">
+            <td class="py-3 px-4">
+              <div class="font-semibold text-white">${ind.name}</div>
+              <div class="text-[11px] text-slate-400 mt-0.5">${ind.logic}</div>
+            </td>
+            <td class="py-3 px-3">
+              <span class="px-2 py-0.5 rounded text-[10px] font-mono bg-slate-800 text-slate-300 border border-slate-700">
+                ${PILLARS[ind.pillar].short}
+              </span>
+            </td>
+            <td class="py-3 px-3 font-mono text-xs font-semibold text-amber-300">${ind.reading}</td>
+            <td class="py-3 px-3 font-mono text-xs text-slate-400 hidden md:table-cell">${ind.benchmark}</td>
+            <td class="py-3 px-3 text-center">${trendIcon}</td>
+            <td class="py-3 px-4">
+              <div class="flex items-center justify-center gap-2 min-w-[130px]">
+                <span class="text-[10px] font-mono text-rose-400">-2</span>
+                <input type="range" min="-2" max="2" step="1" value="${ind.score}"
+                  oninput="overrideIndicatorScore('${ind.id}', this.value)"
+                  class="w-24" />
+                <span class="text-[10px] font-mono text-emerald-400">+2</span>
+              </div>
+            </td>
+            <td class="py-3 px-4 text-right">
+              <span class="inline-block w-9 text-center py-0.5 rounded font-mono text-xs font-bold border ${badgeCls}">
+                ${ind.score > 0 ? '+' : ''}${ind.score}
+              </span>
+            </td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    function renderFedSpeakers(avgFed) {
+      const badge = document.getElementById('fed-tone-badge');
+      const toneLabel = avgFed > 0.25 ? 'Dovish' : avgFed < -0.25 ? 'Hawkish' : 'Balanced';
+      badge.textContent = `${avgFed >= 0 ? '+' : ''}${avgFed.toFixed(2)} (${toneLabel})`;
+      badge.className = `px-2.5 py-0.5 rounded font-mono text-xs font-bold border ${
+        avgFed > 0.25 ? 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30'
+        : avgFed < -0.25 ? 'bg-rose-500/15 text-rose-400 border-rose-500/30'
+        : 'bg-amber-500/15 text-amber-400 border-amber-500/30'
+      }`;
+
+      const container = document.getElementById('fed-speakers-list');
+      container.innerHTML = state.fedSpeakers.map(sp => {
+        const stance = sp.score >= 1 ? 'Dovish (+)' : sp.score <= -1 ? 'Hawkish (-)' : 'Neutral (0)';
+        const stanceCls = sp.score >= 1 ? 'text-emerald-400' : sp.score <= -1 ? 'text-rose-400' : 'text-amber-300';
+        return `
+          <div class="p-3 rounded-xl bg-slate-950/80 border border-slate-800 space-y-1.5">
+            <div class="flex items-center justify-between gap-2">
+              <div>
+                <span class="text-xs font-bold text-white">${sp.name}</span>
+                <span class="text-[10px] font-mono text-slate-400 ml-1.5">${sp.role}</span>
+              </div>
+              <span class="text-[11px] font-mono font-bold ${stanceCls}">${stance}</span>
+            </div>
+            <p class="text-[11px] text-slate-300 italic">${sp.quote}</p>
+            <div class="flex items-center gap-2 pt-1">
+              <span class="text-[10px] font-mono text-rose-400">Hawk (-2)</span>
+              <input type="range" min="-2" max="2" step="1" value="${sp.score}"
+                oninput="updateFedSpeaker('${sp.id}', this.value)"
+                class="flex-1" />
+              <span class="text-[10px] font-mono text-emerald-400">Dove (+2)</span>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    // =========================================================================
+    // 5. EVENT HANDLERS & SYNCHRONIZATION
+    // =========================================================================
+    function syncFromTicker(field, val) {
+      const num = parseFloat(val);
+      if (isNaN(num)) return;
+      state[field] = num;
+
+      if (field === 'xau') document.getElementById('calc-xau-slider').value = num;
+      if (field === 'usdinr') document.getElementById('calc-inr-slider').value = num;
+      if (field === 'tips') {
+        const ind = state.indicators.find(i => i.id === 'tips_yield');
+        if (ind) {
+          ind.reading = `${num.toFixed(2)}%`;
+          ind.score = num >= 2.5 ? -2 : num >= 2.1 ? -1 : num >= 1.7 ? 0 : num >= 1.3 ? 1 : 2;
+        }
+      }
+      if (field === 'dxy') {
+        const ind = state.indicators.find(i => i.id === 'dxy_index');
+        if (ind) {
+          ind.reading = num.toFixed(2);
+          ind.score = num >= 106 ? -2 : num >= 104.5 ? -1 : num >= 102.5 ? 0 : num >= 100.5 ? 1 : 2;
+        }
+      }
+      renderDashboard();
+    }
+
+    function updateCalculator(field, val) {
+      const num = parseFloat(val);
+      if (isNaN(num)) return;
+      state[field] = num;
+
+      if (field === 'xau') document.getElementById('ticker-xau').value = num.toFixed(2);
+      if (field === 'usdinr') document.getElementById('ticker-usdinr').value = num.toFixed(2);
+      if (field === 'duty') {
+        document.getElementById('btn-duty-15').className = num === 15
+          ? 'px-2.5 py-1 rounded-lg text-xs font-mono font-semibold bg-amber-500 text-slate-950 transition'
+          : 'px-2.5 py-1 rounded-lg text-xs font-mono font-semibold bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition';
+        document.getElementById('btn-duty-6').className = num === 6
+          ? 'px-2.5 py-1 rounded-lg text-xs font-mono font-semibold bg-amber-500 text-slate-950 transition'
+          : 'px-2.5 py-1 rounded-lg text-xs font-mono font-semibold bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition';
+      }
+      renderDashboard();
+    }
+
+    function setDutyPreset(dutyVal) {
+      document.getElementById('calc-duty-slider').value = dutyVal;
+      updateCalculator('duty', dutyVal);
+    }
+
+    function overrideIndicatorScore(id, val) {
+      const item = state.indicators.find(i => i.id === id);
+      if (item) {
+        item.score = parseInt(val, 10);
+        renderDashboard();
+      }
+    }
+
+    function updateFedSpeaker(id, val) {
+      const sp = state.fedSpeakers.find(s => s.id === id);
+      if (sp) {
+        sp.score = parseInt(val, 10);
+        renderDashboard();
+      }
+    }
+
+    function resetFedSpeakers() {
+      state.fedSpeakers = JSON.parse(JSON.stringify(ANCHOR_FED_SPEAKERS));
+      renderDashboard();
+    }
+
+    function setPillarFilter(pillar) {
+      state.pillarFilter = pillar;
+      document.querySelectorAll('.pillar-tab').forEach(btn => {
+        btn.className = 'pillar-tab px-3 py-1.5 rounded-lg font-medium text-slate-400 hover:text-white transition';
+      });
+      const active = document.getElementById(`tab-pillar-${pillar}`);
+      if (active) active.className = 'pillar-tab px-3 py-1.5 rounded-lg font-semibold bg-amber-500 text-slate-950 transition';
+      renderIndicatorMatrix();
+    }
+
+    function resetAllToAnchor() {
+      state.xau = 3595.18;
+      state.usdinr = 92.60;
+      state.tips = 2.72;
+      state.dxy = 103.80;
+      state.duty = 15.0;
+      state.basis = 450;
+      state.spread = 600;
+      state.etfTer = 0.50;
+      state.indicators = JSON.parse(JSON.stringify(ANCHOR_INDICATORS));
+      state.fedSpeakers = JSON.parse(JSON.stringify(ANCHOR_FED_SPEAKERS));
+
+      document.getElementById('ticker-xau').value = '3595.18';
+      document.getElementById('ticker-usdinr').value = '92.60';
+      document.getElementById('ticker-tips').value = '2.72';
+      document.getElementById('ticker-dxy').value = '103.80';
+      document.getElementById('calc-xau-slider').value = '3595.18';
+      document.getElementById('calc-inr-slider').value = '92.60';
+      document.getElementById('calc-duty-slider').value = '15.0';
+      document.getElementById('calc-basis-slider').value = '450';
+      document.getElementById('calc-spread-slider').value = '600';
+      document.getElementById('calc-etf-slider').value = '0.50';
+      setDutyPreset(15.0);
+      renderDashboard();
+    }
+
+    function applyScenario(type) {
+      resetAllToAnchor();
+      const setInd = (id, sc, rdg) => {
+        const item = state.indicators.find(i => i.id === id);
+        if (item) {
+          item.score = sc;
+          if (rdg) item.reading = rdg;
+        }
+      };
+
+      if (type === 'dovishPivot') {
+        state.tips = 1.95;
+        state.dxy = 101.20;
+        state.xau = 3785.00;
+        document.getElementById('ticker-tips').value = '1.95';
+        document.getElementById('ticker-dxy').value = '101.20';
+        document.getElementById('ticker-xau').value = '3785.00';
+        document.getElementById('calc-xau-slider').value = '3785.00';
+        setInd('tips_yield', 1, '1.95%');
+        setInd('dxy_index', 1, '101.20');
+        setInd('fed_funds', 2, '3.25%–3.50%');
+        setInd('fomc_cut_prob', 2, '100 bps Priced');
+        setInd('dist_200dma', 1, '+0.9% Reclaimed');
+        state.fedSpeakers.forEach(s => s.score = Math.min(2, s.score + 1));
+      } else if (type === 'inrSpike') {
+        state.usdinr = 94.15;
+        state.basis = 950;
+        document.getElementById('ticker-usdinr').value = '94.15';
+        document.getElementById('calc-inr-slider').value = '94.15';
+        document.getElementById('calc-basis-slider').value = '950';
+        setInd('usd_inr_trend', 2, '₹94.15 (Slide)');
+        setInd('india_duty_etf', 2, '15% Duty + Wedding Rush');
+      } else if (type === 'hawkishRout') {
+        state.tips = 3.10;
+        state.dxy = 106.20;
+        state.xau = 3440.00;
+        document.getElementById('ticker-tips').value = '3.10';
+        document.getElementById('ticker-dxy').value = '106.20';
+        document.getElementById('ticker-xau').value = '3440.00';
+        document.getElementById('calc-xau-slider').value = '3440.00';
+        setInd('tips_yield', -2, '3.10%');
+        setInd('dxy_index', -2, '106.20');
+        setInd('fed_funds', -2, '4.00% Hold');
+        setInd('dist_200dma', -2, '-8.3% Below');
+        state.fedSpeakers.forEach(s => s.score = Math.max(-2, s.score - 1));
+      }
+      renderDashboard();
+    }
+
+    function toggleLivePulse() {
+      state.livePulse = !state.livePulse;
+      const dot = document.getElementById('pulse-dot');
+      const lbl = document.getElementById('pulse-label');
+
+      if (state.livePulse) {
+        dot.className = 'w-2 h-2 rounded-full bg-emerald-400 animate-ping';
+        lbl.textContent = 'Live Sim: ON';
+        state.pulseTimer = setInterval(() => {
+          const xauDelta = (Math.random() - 0.49) * 3.5;
+          const inrDelta = (Math.random() - 0.49) * 0.04;
+          state.xau = Number((state.xau + xauDelta).toFixed(2));
+          state.usdinr = Number((state.usdinr + inrDelta).toFixed(2));
+          document.getElementById('ticker-xau').value = state.xau.toFixed(2);
+          document.getElementById('ticker-usdinr').value = state.usdinr.toFixed(2);
+          document.getElementById('calc-xau-slider').value = state.xau;
+          document.getElementById('calc-inr-slider').value = state.usdinr;
+          renderDashboard();
+        }, 2500);
+      } else {
+        dot.className = 'w-2 h-2 rounded-full bg-slate-500';
+        lbl.textContent = 'Live Sim: OFF';
+        clearInterval(state.pulseTimer);
+      }
+    }
+
+    // =========================================================================
+    // 6. BROWSER API KEY CONNECTOR (TWELVEDATA / FRED / CFTC SOCRATA)
+    // =========================================================================
+    function toggleApiModal(show) {
+      const modal = document.getElementById('api-modal');
+      if (show) {
+        document.getElementById('input-twelvedata-key').value = localStorage.getItem('ef_td_key') || '';
+        document.getElementById('input-fred-key').value = localStorage.getItem('ef_fred_key') || '';
+        modal.classList.remove('hidden');
+      } else {
+        modal.classList.add('hidden');
+      }
+    }
+
+    function saveApiKeys() {
+      const tdKey = document.getElementById('input-twelvedata-key').value.trim();
+      const fredKey = document.getElementById('input-fred-key').value.trim();
+      localStorage.setItem('ef_td_key', tdKey);
+      localStorage.setItem('ef_fred_key', fredKey);
+
+      const status = document.getElementById('api-status-msg');
+      status.classList.remove('hidden');
+      status.textContent = 'API keys saved to browser localStorage. Click "Fetch Live Data Now" to pull quotes.';
+      if (tdKey || fredKey) {
+        document.getElementById('api-connected-badge').classList.remove('hidden');
+      }
+    }
+
+    async function fetchLiveMarketData() {
+      const tdKey = document.getElementById('input-twelvedata-key').value.trim() || localStorage.getItem('ef_td_key');
+      const fredKey = document.getElementById('input-fred-key').value.trim() || localStorage.getItem('ef_fred_key');
+      const status = document.getElementById('api-status-msg');
+      status.classList.remove('hidden');
+      status.textContent = 'Querying external endpoints...';
+
+      let logs = [];
+
+      // 1. Fetch TwelveData XAU/USD & USD/INR if key provided
+      if (tdKey) {
+        try {
+          const res = await fetch(`https://api.twelvedata.com/price?symbol=XAU/USD,USD/INR&apikey=${encodeURIComponent(tdKey)}`);
+          const data = await res.json();
+          if (data['XAU/USD']?.price) {
+            state.xau = parseFloat(data['XAU/USD'].price);
+            document.getElementById('ticker-xau').value = state.xau.toFixed(2);
+            document.getElementById('calc-xau-slider').value = state.xau;
+            logs.push(`TwelveData XAU/USD: $${state.xau}`);
+          }
+          if (data['USD/INR']?.price) {
+            state.usdinr = parseFloat(data['USD/INR'].price);
+            document.getElementById('ticker-usdinr').value = state.usdinr.toFixed(2);
+            document.getElementById('calc-inr-slider').value = state.usdinr;
+            logs.push(`TwelveData USD/INR: ₹${state.usdinr}`);
+          }
+          if (data.status === 'error') logs.push(`TwelveData Error: ${data.message}`);
+        } catch (err) {
+          logs.push(`TwelveData Network/CORS Error: ${err.message}`);
+        }
+      } else {
+        logs.push('TwelveData Key not set (retaining Nov 26, 2026 anchor quotes).');
+      }
+
+      // 2. Fetch Public CFTC Socrata COT Gold (No API Key Required)
+      try {
+        const cotRes = await fetch('https://publicreporting.cftc.gov/resource/72hh-3qpy.json?cftc_contract_market_code=088691&$limit=1&$order=report_date_as_yyyy_mm_dd%20DESC');
+        if (cotRes.ok) {
+          const cotData = await cotRes.json();
+          if (Array.isArray(cotData) && cotData.length > 0) {
+            const latest = cotData[0];
+            const netLong = parseInt(latest.m_money_positions_long_all || 0, 10) - parseInt(latest.m_money_positions_short_all || 0, 10);
+            if (!isNaN(netLong)) {
+              const cotInd = state.indicators.find(i => i.id === 'cot_net');
+              if (cotInd) cotInd.reading = `${netLong >= 0 ? '+' : ''}${netLong.toLocaleString()} Cts`;
+              logs.push(`CFTC Live COT Net Longs (${latest.report_date_as_yyyy_mm_dd?.slice(0,10)}): ${netLong.toLocaleString()}`);
+            }
+          }
+        }
+      } catch (e) {
+        logs.push('CFTC Socrata endpoint unreachable from browser sandbox (anchor +102,942 preserved).');
+      }
+
+      status.innerHTML = logs.map(l => `<div>• ${l}</div>`).join('');
+      renderDashboard();
+    }
+
+    // =========================================================================
+    // 7. CHARTS INITIALIZATION (5-PILLAR RADAR + 2026 DRAWDOWN TRAJECTORY)
+    // =========================================================================
+    function initCharts() {
+      // Radar Chart
+      const radarCtx = document.getElementById('pillarRadarChart').getContext('2d');
+      radarChart = new Chart(radarCtx, {
+        type: 'radar',
+        data: {
+          labels: ['US Macro', 'Fed Rhetoric', 'COT & Flows', 'Tech/Season', 'India & FX'],
+          datasets: [{
+            label: 'Pillar Score',
+            data: [-0.4, 0.33, 1.0, 0.67, 1.5],
+            backgroundColor: 'rgba(245, 158, 11, 0.2)',
+            borderColor: '#f59e0b',
+            pointBackgroundColor: '#f59e0b',
+            pointBorderColor: '#070b14',
+            borderWidth: 2
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { display: false } },
+          scales: {
+            r: {
+              min: -2,
+              max: 2,
+              ticks: { display: false, stepSize: 1 },
+              grid: { color: 'rgba(51, 65, 85, 0.5)' },
+              angleLines: { color: 'rgba(51, 65, 85, 0.5)' },
+              pointLabels: { color: '#cbd5e1', font: { size: 10, family: 'JetBrains Mono' } }
+            }
+          }
+        }
+      });
+
+      // Trajectory Dual-Axis Chart
+      const trajCtx = document.getElementById('drawdownTrajectoryChart').getContext('2d');
+      const months = ['Jan ’26 ATH', 'Feb', 'Mar', 'Apr', 'May (15% Duty)', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct Low', 'Nov 26 ’26'];
+      const xauSeries = [5598.75, 5180, 4820, 4510, 4350, 4190, 4020, 3860, 3690, 3426.73, 3595.18];
+      const mcxSeries = [154.8, 144.2, 135.6, 128.4, 134.9, 131.2, 127.8, 124.5, 121.0, 115.2, 123.5];
+
+      trajectoryChart = new Chart(trajCtx, {
+        type: 'line',
+        data: {
+          labels: months,
+          datasets: [
+            {
+              label: 'XAU/USD ($/oz)',
+              data: xauSeries,
+              borderColor: '#f59e0b',
+              backgroundColor: 'rgba(245, 158, 11, 0.1)',
+              borderWidth: 2.5,
+              tension: 0.3,
+              fill: true,
+              yAxisID: 'yXau'
+            },
+            {
+              label: 'MCX Gold (₹k/10g)',
+              data: mcxSeries,
+              borderColor: '#10b981',
+              borderDash: [4, 3],
+              borderWidth: 2.2,
+              tension: 0.3,
+              yAxisID: 'yMcx'
+            }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          interaction: { mode: 'index', intersect: false },
+          plugins: {
+            legend: { display: false },
+            tooltip: {
+              backgroundColor: '#0f172a',
+              borderColor: '#334155',
+              borderWidth: 1
+            }
+          },
+          scales: {
+            x: {
+              grid: { color: 'rgba(51, 65, 85, 0.35)' },
+              ticks: { color: '#94a3b8', font: { size: 10, family: 'JetBrains Mono' } }
+            },
+            yXau: {
+              type: 'linear',
+              position: 'left',
+              grid: { color: 'rgba(51, 65, 85, 0.35)' },
+              ticks: {
+                color: '#fbbf24',
+                font: { size: 10, family: 'JetBrains Mono' },
+                callback: v => `$${v}`
+              }
+            },
+            yMcx: {
+              type: 'linear',
+              position: 'right',
+              grid: { drawOnChartArea: false },
+              ticks: {
+                color: '#34d399',
+                font: { size: 10, family: 'JetBrains Mono' },
+                callback: v => `₹${v}k`
+              }
+            }
+          }
+        }
+      });
+    }
+
+    window.addEventListener('DOMContentLoaded', () => {
+      initCharts();
+      renderDashboard();
+    });
+  </script>
 <script>
-const $=id=>document.getElementById(id), f=(x,d=0)=>x==null?"–":Number(x).toLocaleString("en-IN",{maximumFractionDigits:d,minimumFractionDigits:d});
-let D=null,M=location.hash==="#silver"?"silver":"gold";const U=()=>M==="silver"?1000:10;
-const inrPer10g=(xau,fx,duty,gst,prem)=>xau*fx/31.1035*U()*(1+duty/100)*(1+gst/100)+prem;
-function line(svg,a){const mn=Math.min(...a),mx=Math.max(...a);svg.innerHTML=`<polyline fill="none" stroke="var(--gold)" stroke-width="1.5" points="${a.map((v,i)=>`${i/(a.length-1)*300},${58-(v-mn)/(mx-mn||1)*54}`).join(" ")}"/>`}
-function calc(){if(!D)return;const m=D.mkt,d=+$("duty").value,g=+$("gst").value,p=+$("prem").value;
- const intl=m.xau*m.usdinr/31.1035*U(), tot=inrPer10g(m.xau,m.usdinr,d,g,p);
- $("inr").innerHTML=`<div>Parity (no duty)<b class="m">₹${f(intl)}</b></div><div>Est. retail ${M==="silver"?"1 kg":"10g, 24k"}<b class="m">₹${f(tot)}</b></div><div>Per gram<b class="m">₹${f(tot/U(),2)}</b></div><div>${M==="silver"?"SILVERBEES":"GOLDBEES"} ETF<b class="m">₹${f(m.goldbees,2)}</b></div>`;
- const x=m.xau*(1+$("s1").value/100),fx=m.usdinr*(1+$("s2").value/100),sd=+$("s3").value,sp=inrPer10g(x,fx,sd,g,p);
- $("l1").textContent=$("s1").value+"%";$("l2").textContent=$("s2").value+"%";$("l3").textContent=sd+"%";
- $("sim").innerHTML=`<div>${M==="silver"?"XAG":"XAU"}/USD<b class="m">$${f(x,M==="silver"?2:0)}</b></div><div>USD/INR<b class="m">${f(fx,2)}</b></div><div>Scenario ${M==="silver"?"per kg":"per 10g"}<b class="m">₹${f(sp)}</b></div><div>vs now<b class="m ${sp>=tot?"up":"dn"}">${sp>=tot?"+":""}${f((sp/tot-1)*100,2)}%</b></div>`}
-function render(){const m=D.mkt,c=x=>x>=0?"up":"dn";
- $("h1").textContent=(M==="silver"?"Silver":"Gold")+" entry dashboard";document.title=$("h1").textContent;$("score").textContent=D.score;$("verdict").textContent=D.verdict;$("pin").style.left=D.score+"%";
- $("stamp").textContent="Updated "+new Date(D.ts).toLocaleTimeString();
- $("kpis").innerHTML=`<div>${M==="silver"?"XAG":"XAU"}/USD<b class="m">$${f(m.xau,M==="silver"?2:1)}</b><span class="${c(m.xauChg1d)}">${f(m.xauChg1d,2)}% 1d</span></div><div>USD/INR<b class="m">${f(m.usdinr,2)}</b></div><div>DXY<b class="m">${f(m.dxy,2)}</b></div><div>US 10Y<b class="m">${f(m.y10,2)}%</b></div><div>VIX<b class="m">${f(m.vix,1)}</b></div><div>Silver<b class="m">$${f(m.silver,2)}</b></div><div>S&amp;P 500<b class="m">${f(m.spx)}</b></div>`;
- line($("spark"),m.spark);
- $("sig").innerHTML=D.signals.map(s=>`<tr><td>${s.name}</td><td class="m">${s.value}</td><td>${s.read}</td><td class="${s.score>=0?"up":"dn"} m">${s.score>0?"▲":s.score<0?"▼":"–"} ${f(Math.abs(s.score),2)}</td></tr>`).join("")+(D.realYield?"":`<tr><td colspan="4" class="sub">Add a free FRED_API_KEY env var in Vercel to enable real yields.</td></tr>`);
- $("cot").innerHTML=D.cot?`Report ${D.cot.date}. Managed-money net: <b class="m">${f(D.cot.net)}</b> contracts (prev ${f(D.cot.prev)}). Position sits at the <b>${f(D.cot.pct)}th percentile</b> of the last 3 years. Low = speculators already sold out; high = crowded.`:"COT feed unavailable.";
- if(D.season){const mn=["J","F","M","A","M","J","J","A","S","O","N","D"],mx=Math.max(...D.season.map(Math.abs))||1,cur=new Date().getMonth();
-  $("sea").innerHTML=D.season.map((v,i)=>{const h=Math.abs(v)/mx*40;return `<rect x="${i*25+4}" y="${v>=0?50-h:50}" width="17" height="${h}" fill="${v>=0?"var(--up)":"var(--dn)"}" opacity="${i==cur?1:.55}"/><text x="${i*25+12}" y="95" font-size="9" text-anchor="middle" fill="var(--mute)">${mn[i]}</text>`}).join("")}
- $("news").innerHTML=D.news.map(n=>`<li><span class="${n.s>0?"up":n.s<0?"dn":""}">${n.s>0?"▲":n.s<0?"▼":"•"}</span> <a href="${n.link}" target="_blank" rel="noopener">${n.title}</a></li>`).join("")||"No headlines.";
- calc()}
-async function load(){try{const r=await fetch("/api/data?m="+M);if(!r.ok)throw new Error(r.status);D=await r.json();$("err").textContent="";render()}catch(e){$("err").textContent="Feed error: "+e.message+". Retrying."}}
-["duty","gst","prem","s1","s2","s3"].forEach(i=>$(i).addEventListener("input",calc));
-$("rf").onclick=load;$("mg").onclick=()=>{M="gold";location.hash="";load()};$("ms").onclick=()=>{M="silver";location.hash="silver";load()};load();setInterval(load,60000);
-</script></body></html>
+// ===== LIVE SYNC: replaces anchor values with live data from /api/edgefinder =====
+(function () {
+  const MANUAL = ['fomc_cut_prob', 'beige_book', 'global_etf', 'central_banks', 'retail_contrarian', 'india_duty_etf'];
+  const $ = (id) => document.getElementById(id);
+  let tagged = false;
+  function tile(inputId) { const i = $(inputId); return i ? i.closest('.rounded-lg') : null; }
+  function setTile(inputId, top, bottom) {
+    const t = tile(inputId); if (!t) return;
+    if (top != null) { const s = t.querySelector('div span:nth-child(2)'); if (s) s.textContent = top; }
+    if (bottom != null && t.lastElementChild) t.lastElementChild.textContent = bottom;
+  }
+  function badge(msg, ok) {
+    const s = [...document.querySelectorAll('header span')].find((x) => /Anchor|LIVE|Feed/.test(x.textContent));
+    if (s) { s.textContent = msg; s.style.color = ok ? '#34d399' : '#f87171'; }
+  }
+  async function liveSync() {
+    try {
+      const r = await fetch('/api/edgefinder'); if (!r.ok) throw new Error(r.status);
+      const D = await r.json();
+      state.xau = D.xau; if (D.usdinr) state.usdinr = D.usdinr; if (D.tips != null) state.tips = D.tips; if (D.dxy) state.dxy = D.dxy;
+      const put = (id, v, d) => { const e = $(id); if (e && v != null) e.value = Number(v).toFixed(d); };
+      put('ticker-xau', state.xau, 2); put('ticker-usdinr', state.usdinr, 2); put('ticker-tips', state.tips, 2); put('ticker-dxy', state.dxy, 2);
+      put('calc-xau-slider', state.xau, 2); put('calc-inr-slider', state.usdinr, 2);
+      setTile('ticker-xau', `${D.dd.toFixed(1)}% ATH`, `52w: $${Math.round(D.xauLo).toLocaleString('en-US')}–$${Math.round(D.xauHi).toLocaleString('en-US')}`);
+      if (D.inrLo) setTile('ticker-usdinr', null, `30d: ₹${D.inrLo.toFixed(2)} – ₹${D.inrHi.toFixed(2)}`);
+      if (D.tips != null) setTile('ticker-tips', null, 'FRED DFII10 (latest)');
+      if (D.dxySma) setTile('ticker-dxy', null, `200D SMA: ${D.dxySma.toFixed(2)}`);
+      const fed = document.querySelectorAll('header .grid > div')[4];
+      if (fed && D.tgt) { fed.children[1].textContent = D.tgt; fed.children[0].children[1].textContent = `Eff ${D.effr.toFixed(2)}%`; }
+      D.ind.forEach((u) => {
+        const cur = state.indicators.find((i) => i.id === u.id);
+        if (cur) Object.assign(cur, u); else state.indicators.push(Object.assign({ pillar: 'US_MACRO', name: u.id }, u));
+      });
+      if (!tagged) { state.indicators.forEach((i) => { if (MANUAL.includes(i.id)) i.name += ' (manual)'; }); tagged = true; }
+      D.speakers.forEach((u) => { const s = state.fedSpeakers.find((x) => x.id === u.id); if (s) { s.score = u.score; s.quote = '“' + u.quote + '”'; } });
+      if (trajectoryChart && D.monthly.length) {
+        trajectoryChart.data.labels = D.monthly.map((m) => m.l);
+        trajectoryChart.data.datasets[0].data = D.monthly.map((m) => m.xau);
+        trajectoryChart.data.datasets[1].data = D.monthly.map((m) => +(m.xau * m.inr / 31.1035 * 10 * (1 + state.duty / 100) / 1000).toFixed(1));
+        trajectoryChart.update();
+      }
+      renderDashboard();
+      badge('LIVE ' + new Date(D.ts).toLocaleTimeString() + (D.fred ? '' : ' · no FRED key'), true);
+    } catch (e) { badge('Feed error: ' + e.message, false); }
+  }
+  window.liveSync = liveSync;
+  window.addEventListener('DOMContentLoaded', () => { liveSync(); setInterval(liveSync, 60000); });
+})();
+</script>
+
+</body>
+</html>
