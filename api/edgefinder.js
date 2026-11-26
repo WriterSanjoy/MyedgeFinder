@@ -11,8 +11,8 @@ const cl = (x) => Math.max(-2, Math.min(2, Math.round(x)));
 
 async function yq(sym, range = "1y", interval = "1d") {
   const r = (await j(`https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(sym)}?range=${range}&interval=${interval}`)).chart.result[0];
-  const rows = r.timestamp.map((x, i) => [x * 1000, r.indicators.quote[0].close[i]]).filter((x) => x[1] != null);
-  return { price: r.meta.regularMarketPrice, closes: rows.map((x) => x[1]), rows };
+  const q = r.indicators.quote[0], rows = r.timestamp.map((x, i) => [x * 1000, q.close[i], (q.high || [])[i], (q.low || [])[i]]).filter((x) => x[1] != null);
+  return { price: r.meta.regularMarketPrice, closes: rows.map((x) => x[1]), highs: rows.map((x) => x[2] ?? x[1]), lows: rows.map((x) => x[3] ?? x[1]), rows };
 }
 function rsi(a, n = 14) {
   let g = 0, l = 0;
@@ -66,18 +66,23 @@ function fomcNext() {
 }
 
 module.exports = async (req, res) => {
-  const isSi = (req.query && req.query.m) === "silver", nm = isSi ? "Silver" : "Gold"; // ?m=gold|silver
-  const [gd, gw, gm, dxy, inr, inrM, vix, cotD, tips, tU, tL, eff, pce, unr, pay, hy, dgs2, dgs10, be10, nws, relC, relN, og, etf, spx, ...spk] = await Promise.all([
-    safe(yq(isSi ? "SI=F" : "GC=F")), safe(yq(isSi ? "SI=F" : "GC=F", "2y", "1wk")), safe(yq(isSi ? "SI=F" : "GC=F", "10y", "1mo")), safe(yq("DX-Y.NYB")), safe(yq("INR=X")), safe(yq("INR=X", "2y", "1mo")), safe(yq("^VIX")),
+  const isSi = (req.query && req.query.m) === "silver", nm = isSi ? "Silver" : "Gold", SP = isSi ? "XAGUSD=X" : "XAUUSD=X", FT = isSi ? "SI=F" : "GC=F"; // spot symbol, futures fallback // ?m=gold|silver
+  const [sd, sw, sm, fd, dxy, inr, inrM, vix, cotD, tips, tU, tL, eff, pce, unr, pay, hy, dgs2, dgs10, be10, nws, relC, relN, og, etf, spx, ...spk] = await Promise.all([
+    safe(yq(SP)), safe(yq(SP, "2y", "1wk")), safe(yq(SP, "10y", "1mo")), safe(yq(FT)), safe(yq("DX-Y.NYB")), safe(yq("INR=X")), safe(yq("INR=X", "2y", "1mo")), safe(yq("^VIX")),
     safe(cot(isSi ? "084691" : "088691")), safe(fred("DFII10", 25)), safe(fred("DFEDTARU", 130)), safe(fred("DFEDTARL", 2)), safe(fred("DFF", 2)),
-    safe(fred("PCEPILFE", 14)), safe(fred("UNRATE", 3)), safe(fred("PAYEMS", 3)), safe(fred("BAMLH0A0HYM2", 25)), safe(fred("DGS2", 3)), safe(fred("DGS10", 3)), safe(fred("T10YIE", 3)), safe(headlines(nm.toLowerCase())), safe(relDates(10)), safe(relDates(50)), safe(yq(isSi ? "GC=F" : "SI=F")), safe(yq(isSi ? "SILVERBEES.NS" : "GOLDBEES.NS", "1mo")), safe(yq("^GSPC")),
+    safe(fred("PCEPILFE", 14)), safe(fred("UNRATE", 3)), safe(fred("PAYEMS", 3)), safe(fred("BAMLH0A0HYM2", 25)), safe(fred("DGS2", 3)), safe(fred("DGS10", 3)), safe(fred("T10YIE", 3)), safe(headlines(nm.toLowerCase())), safe(relDates(10)), safe(relDates(50)), safe(yq(isSi ? "XAUUSD=X" : "XAGUSD=X")), safe(yq(isSi ? "SILVERBEES.NS" : "GOLDBEES.NS", "1mo")), safe(yq("^GSPC")),
     ...[["powell", "Jerome Powell"], ["waller", "Christopher Waller"], ["williams", "John Williams"], ["bowman", "Michelle Bowman"], ["goolsbee", "Austan Goolsbee"]].map(([i, n]) => safe(speaker(i, n))),
   ]);
-  if (!gd) return res.status(502).json({ error: "Gold feed unavailable" });
+  // Use the spot price (what ICE/LBMA quote). Fall back to COMEX futures only if spot is missing or looks wrong.
+  const okSpot = !!sd && (!fd || Math.abs(sd.price / fd.price - 1) < 0.03);
+  let gd = okSpot ? sd : fd, gw = okSpot ? sw : null, gm = okSpot ? sm : null;
+  if (!okSpot && fd) { gw = await safe(yq(FT, "2y", "1wk")); gm = await safe(yq(FT, "10y", "1mo")); }
+  const src = okSpot ? "Spot (Yahoo " + SP + ")" : "COMEX futures (spot feed unavailable)";
+  if (!gd) return res.status(502).json({ error: nm + " feed unavailable" });
   const g = gd.closes, ind = [], add = (o) => ind.push(o);
-  const hi52 = Math.max(...g), lo52 = Math.min(...g), m200 = sma(g, 200), dist = (gd.price / m200 - 1) * 100;
-  const ath = gm ? Math.max(...gm.closes) : hi52, dd = (gd.price / ath - 1) * 100;
-  const athRow = gm ? gm.rows.reduce((a, r) => (r[1] > a[1] ? r : a)) : null, athDate = athRow ? new Date(athRow[0]).toLocaleString("en", { month: "short", year: "numeric" }) : "52w";
+  const hi52 = Math.max(...gd.highs), lo52 = Math.min(...gd.lows), m200 = sma(g, 200), dist = (gd.price / m200 - 1) * 100;
+  const ath = Math.max(hi52, ...(gm ? gm.highs : [])), dd = (gd.price / ath - 1) * 100;
+  const athRow = gm ? gm.rows.reduce((a, r) => ((r[2] ?? r[1]) > (a[2] ?? a[1]) ? r : a)) : null, athDate = athRow ? new Date(athRow[0]).toLocaleString("en", { month: "short", year: "numeric" }) : "52w";
   const wc = gw ? gw.closes.slice(-15) : [], atrW = wc.length > 1 ? wc.slice(1).reduce((q, x, i) => q + Math.abs(x - wc[i]), 0) / (wc.length - 1) : gd.price * 0.04;
 
   if (tips) add({ id: "tips_yield", reading: tips[0].toFixed(2) + "%", benchmark: "2.00% neutral", trend: tr(tips[0] - tips[tips.length - 1], 0.03),
@@ -118,7 +123,7 @@ module.exports = async (req, res) => {
   const mon = gm ? gm.rows.slice(-11) : [], im = inrM ? inrM.rows.slice(-11) : [];
   const monthly = mon.map((r, i) => { const d = new Date(r[0]); return { l: d.toLocaleString("en", { month: "short" }) + " ’" + String(d.getFullYear()).slice(2), xau: r[1], inr: im[i] ? im[i][1] : inr?.price }; });
   res.setHeader("Cache-Control", "s-maxage=60, stale-while-revalidate=120");
-  res.json({ ts: Date.now(), m: isSi ? "silver" : "gold", ath, athDate, atrW, rsi14: rsi(g), m50: sma(g, 50), gsr: og ? (isSi ? og.price / gd.price : gd.price / og.price) : null, etf: etf ? { price: etf.price, chg: pc(etf.closes, 1) } : null, cot: cotD, xau: gd.price, xauHi: hi52, xauLo: lo52, dd, usdinr: inr?.price, inrLo: inr ? Math.min(...inr.closes.slice(-30)) : null, inrHi: inr ? Math.max(...inr.closes.slice(-30)) : null,
+  res.json({ ts: Date.now(), m: isSi ? "silver" : "gold", src, fut: fd ? fd.price : null, ath, athDate, atrW, rsi14: rsi(g), m50: sma(g, 50), gsr: og ? (isSi ? og.price / gd.price : gd.price / og.price) : null, etf: etf ? { price: etf.price, chg: pc(etf.closes, 1) } : null, cot: cotD, xau: gd.price, xauHi: hi52, xauLo: lo52, dd, usdinr: inr?.price, inrLo: inr ? Math.min(...inr.closes.slice(-30)) : null, inrHi: inr ? Math.max(...inr.closes.slice(-30)) : null,
     tips: tips?.[0], dxy: dxy?.price, dxySma: dxy ? sma(dxy.closes, 200) : null, tgt: tU && tL ? `${tL[0].toFixed(2)}%–${tU[0].toFixed(2)}%` : null, effr: eff?.[0],
     ind, speakers: spk.filter(Boolean), monthly, events: { fomc: fomcNext(), cpi: relC, nfp: relN }, fred: !!process.env.FRED_API_KEY });
 };
