@@ -34,17 +34,42 @@ const dov = /(rate cuts?|cuts?|eas(e|ing)|dovish|lower rates|downside risks|labo
 const hawk = /(hike|hawkish|no rush|patien|higher for longer|sticky|inflation (risk|pressure)|hold|restrictive|premature)/i;
 async function speaker(id, name) {
   const x = await t(`https://news.google.com/rss/search?q=${encodeURIComponent('"' + name + '" Fed when:14d')}&hl=en-US&gl=US&ceid=US:en`);
-  const m = x.match(/<item>[\s\S]*?<title>([\s\S]*?)<\/title>[\s\S]*?<link>([\s\S]*?)<\/link>/);
+  const m = x.match(/<item>[\s\S]*?<title>([\s\S]*?)<\/title>[\s\S]*?<link>([\s\S]*?)<\/link>[\s\S]*?<pubDate>([\s\S]*?)<\/pubDate>/);
   if (!m) return null;
   const title = m[1].replace(/<!\[CDATA\[|\]\]>/g, "").replace(/&amp;/g, "&").replace(/&#39;/g, "'");
-  return { id, score: dov.test(title) && !hawk.test(title) ? 1 : hawk.test(title) && !dov.test(title) ? -1 : 0, quote: title, link: m[2].trim() };
+  return { id, score: dov.test(title) && !hawk.test(title) ? 1 : hawk.test(title) && !dov.test(title) ? -1 : 0, quote: title, link: m[2].trim(), date: new Date(m[3]).toISOString().slice(0, 10) };
+}
+
+async function headlines() {
+  const x = await t(`https://news.google.com/rss/search?q=${encodeURIComponent("gold price OR Federal Reserve OR Fed rate hike when:2d")}&hl=en-US&gl=US&ceid=US:en`);
+  const bull = /(rate cuts?|dovish|safe[- ]haven|rall(y|ies)|surge|jumps?|rises?|record|weak dollar|easing|buying)/i;
+  const bear = /(rate hikes?|hawkish|slump|plunge|falls?|drops?|rout|sell-?off|strong dollar|higher for longer|selling|lowest|one-year low)/i;
+  const it = [...x.matchAll(/<item>[\s\S]*?<title>([\s\S]*?)<\/title>/g)].slice(0, 15).map((m) => m[1].replace(/<!\[CDATA\[|\]\]>/g, "").replace(/&amp;/g, "&").replace(/&#39;/g, "'"));
+  const sc = it.map((h) => (bull.test(h) && !bear.test(h) ? 1 : bear.test(h) && !bull.test(h) ? -1 : 0));
+  return { avg: sc.reduce((a, b) => a + b, 0) / (sc.length || 1), n: it.length, top: it.slice(0, 2) };
+}
+async function relDates(id) {
+  if (!process.env.FRED_API_KEY) return null;
+  const today = new Date().toISOString().slice(0, 10);
+  const d = await j(`https://api.stlouisfed.org/fred/release/dates?release_id=${id}&api_key=${process.env.FRED_API_KEY}&file_type=json&realtime_start=${today}&include_release_dates_with_no_data=true&sort_order=asc&limit=5`);
+  return d.release_dates.map((x) => x.date).find((x) => x >= today) || null;
+}
+// Official FOMC schedule (federalreserve.gov): [first day, decision day]. Update when the Fed publishes new dates.
+const FOMC = [["2026-12-08", "2026-12-09"], ["2027-01-26", "2027-01-27"], ["2027-03-16", "2027-03-17"], ["2027-04-27", "2027-04-28"], ["2027-06-08", "2027-06-09"]];
+function fomcNext() {
+  const today = new Date().toISOString().slice(0, 10), m = FOMC.find((x) => x[1] >= today);
+  if (!m) return null;
+  const d1 = new Date(m[0] + "T00:00:00Z"), bs = new Date(d1), be = new Date(m[1] + "T00:00:00Z");
+  bs.setUTCDate(d1.getUTCDate() - ((d1.getUTCDay() + 1) % 7) - 7); be.setUTCDate(be.getUTCDate() + 1);
+  const f = (d) => d.toISOString().slice(0, 10);
+  return { decision: m[1], blackoutFrom: f(bs), blackoutTo: f(be) };
 }
 
 module.exports = async (req, res) => {
-  const [gd, gw, gm, dxy, inr, inrM, vix, cotD, tips, tU, tL, eff, pce, unr, pay, hy, ...spk] = await Promise.all([
+  const [gd, gw, gm, dxy, inr, inrM, vix, cotD, tips, tU, tL, eff, pce, unr, pay, hy, dgs2, dgs10, be10, nws, relC, relN, ...spk] = await Promise.all([
     safe(yq("GC=F")), safe(yq("GC=F", "2y", "1wk")), safe(yq("GC=F", "10y", "1mo")), safe(yq("DX-Y.NYB")), safe(yq("INR=X")), safe(yq("INR=X", "2y", "1mo")), safe(yq("^VIX")),
     safe(cot()), safe(fred("DFII10", 25)), safe(fred("DFEDTARU", 130)), safe(fred("DFEDTARL", 2)), safe(fred("DFF", 2)),
-    safe(fred("PCEPILFE", 14)), safe(fred("UNRATE", 3)), safe(fred("PAYEMS", 3)), safe(fred("BAMLH0A0HYM2", 25)),
+    safe(fred("PCEPILFE", 14)), safe(fred("UNRATE", 3)), safe(fred("PAYEMS", 3)), safe(fred("BAMLH0A0HYM2", 25)), safe(fred("DGS2", 3)), safe(fred("DGS10", 3)), safe(fred("T10YIE", 3)), safe(headlines()), safe(relDates(10)), safe(relDates(50)),
     ...[["powell", "Jerome Powell"], ["waller", "Christopher Waller"], ["williams", "John Williams"], ["bowman", "Michelle Bowman"], ["goolsbee", "Austan Goolsbee"]].map(([i, n]) => safe(speaker(i, n))),
   ]);
   if (!gd) return res.status(502).json({ error: "Gold feed unavailable" });
@@ -53,7 +78,7 @@ module.exports = async (req, res) => {
   const ath = gm ? Math.max(...gm.closes) : hi52, dd = (gd.price / ath - 1) * 100;
 
   if (tips) add({ id: "tips_yield", reading: tips[0].toFixed(2) + "%", benchmark: "2.00% neutral", trend: tr(tips[0] - tips[tips.length - 1], 0.03),
-    score: tips[0] > 2.2 ? -2 : tips[0] > 1.8 ? -1 : tips[0] > 1.2 ? 0 : tips[0] > 0.7 ? 1 : 2, logic: `10Y real yield ${tips[0].toFixed(2)}% (${sg(tips[0] - tips[tips.length - 1], 2)} pts over ~1 month): the main opportunity-cost driver for gold.` });
+    score: tips[0] > 2.2 ? -2 : tips[0] > 1.8 ? -1 : tips[0] > 1.2 ? 0 : tips[0] > 0.7 ? 1 : 2, logic: `10Y real yield ${tips[0].toFixed(2)}% (${sg(tips[0] - tips[tips.length - 1], 2)} pts over ~1 month): the main opportunity-cost driver for gold.${dgs10 ? ` Nominal 10Y ${dgs10[0].toFixed(2)}%${be10 ? `, breakeven ${be10[0].toFixed(2)}%` : ""}.` : ""}` });
   if (dxy) { const ds = sma(dxy.closes, 200), dd2 = (dxy.price / ds - 1) * 100;
     add({ id: "dxy_index", reading: dxy.price.toFixed(2), benchmark: ds.toFixed(2) + " (200D SMA)", trend: tr(pc(dxy.closes, 20), 0.3), score: cl(-dd2 / 1.5), logic: `DXY is ${sg(dd2)}% versus its 200-day average; a weaker dollar helps XAU/USD.` }); }
   if (tU && tL && eff) { const d = tU[0] - tU[tU.length - 1];
@@ -79,10 +104,14 @@ module.exports = async (req, res) => {
     add({ id: "usd_inr_trend", reading: "₹" + inr.price.toFixed(2), benchmark: `60d ${sg(c)}%`, trend: tr(c, 0.3), score: c > 3 ? 2 : c > 1 ? 1 : c < -1 ? -1 : 0, logic: `Rupee weakness (USD/INR ${sg(c)}% over 60 days) cushions Indian gold holders against a falling XAU/USD.` }); }
   if (vix) add({ id: "vix_risk", pillar: "TECHNICAL", name: "VIX Risk-On / Risk-Off Gauge", reading: vix.price.toFixed(1), benchmark: "20 = risk-off line", trend: tr(pc(vix.closes, 20), 3), score: vix.price > 25 ? 2 : vix.price > 20 ? 1 : vix.price < 14 ? -1 : 0, logic: "Rising fear gauge increases demand for gold as a haven; very low readings reduce it." });
 
+  if (dgs2 && eff) { const sp = (dgs2[0] - eff[0]) * 100;
+    add({ id: "fomc_cut_prob", name: "Market-Implied Fed Path (2Y yield vs Fed Funds)", reading: `${sg(sp, 0)} bps (2Y ${dgs2[0].toFixed(2)}%)`, benchmark: `Fed Funds ${eff[0].toFixed(2)}%`, trend: tr(sp, 10), score: sp > 25 ? -2 : sp > 10 ? -1 : sp < -25 ? 2 : sp < -10 ? 1 : 0, logic: sp > 10 ? "2Y yield sits above the policy rate: markets are pricing further hikes, a headwind for gold." : sp < -10 ? "2Y yield below the policy rate: markets are pricing cuts, a tailwind for gold." : "2Y yield near the policy rate: no strong move priced." }); }
+  if (nws && nws.n) add({ id: "news_tone", pillar: "FED_SPEAK", name: "Gold & Fed Headline Tone (48h)", reading: `${sg(nws.avg, 2)} (${nws.n} headlines)`, benchmark: "0.00 neutral", trend: tr(nws.avg, 0.1), score: nws.avg > 0.4 ? 2 : nws.avg > 0.15 ? 1 : nws.avg < -0.4 ? -2 : nws.avg < -0.15 ? -1 : 0, logic: "Keyword tone of the latest gold/Fed headlines. Latest: " + nws.top.join(" | ") });
+
   const mon = gm ? gm.rows.slice(-11) : [], im = inrM ? inrM.rows.slice(-11) : [];
   const monthly = mon.map((r, i) => { const d = new Date(r[0]); return { l: d.toLocaleString("en", { month: "short" }) + " ’" + String(d.getFullYear()).slice(2), xau: r[1], inr: im[i] ? im[i][1] : inr?.price }; });
   res.setHeader("Cache-Control", "s-maxage=60, stale-while-revalidate=120");
   res.json({ ts: Date.now(), xau: gd.price, xauHi: hi52, xauLo: lo52, dd, usdinr: inr?.price, inrLo: inr ? Math.min(...inr.closes.slice(-30)) : null, inrHi: inr ? Math.max(...inr.closes.slice(-30)) : null,
     tips: tips?.[0], dxy: dxy?.price, dxySma: dxy ? sma(dxy.closes, 200) : null, tgt: tU && tL ? `${tL[0].toFixed(2)}%–${tU[0].toFixed(2)}%` : null, effr: eff?.[0],
-    ind, speakers: spk.filter(Boolean), monthly, fred: !!process.env.FRED_API_KEY });
+    ind, speakers: spk.filter(Boolean), monthly, events: { fomc: fomcNext(), cpi: relC, nfp: relN }, fred: !!process.env.FRED_API_KEY });
 };
