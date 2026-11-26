@@ -19,16 +19,16 @@ function rsi(a, n = 14) {
 }
 const clamp = (x) => Math.max(-1, Math.min(1, x));
 
-async function cot() {
-  const u = "https://publicreporting.cftc.gov/resource/72hh-3qpy.json?cftc_contract_market_code=088691&$order=report_date_as_yyyy_mm_dd DESC&$limit=156";
+async function cot(code) {
+  const u = "https://publicreporting.cftc.gov/resource/72hh-3qpy.json?cftc_contract_market_code=" + code + "&$order=report_date_as_yyyy_mm_dd DESC&$limit=156";
   const d = await j(encodeURI(u));
   const net = d.map((x) => +x.m_money_positions_long_all - +x.m_money_positions_short_all);
   const lo = Math.min(...net), hi = Math.max(...net);
   return { date: d[0].report_date_as_yyyy_mm_dd.slice(0, 10), net: net[0], prev: net[1], pct: ((net[0] - lo) / (hi - lo)) * 100 };
 }
 
-async function news() {
-  const q = encodeURIComponent("gold price OR Federal Reserve OR Fed rate when:2d");
+async function news(m) {
+  const q = encodeURIComponent(m + " price OR Federal Reserve OR Fed rate when:2d");
   const x = await t(`https://news.google.com/rss/search?q=${q}&hl=en-IN&gl=IN&ceid=IN:en`);
   const items = [...x.matchAll(/<item>[\s\S]*?<title>([\s\S]*?)<\/title>[\s\S]*?<link>([\s\S]*?)<\/link>/g)].slice(0, 12);
   const bull = /(rate cut|dovish|safe[- ]haven|rall(y|ies)|surge|jump|rises?|record|weak dollar|easing|buying)/i;
@@ -46,13 +46,14 @@ async function fred(id) {
 }
 
 module.exports = async (req, res) => {
-  const safe = (p) => p.catch(() => null);
-  const [gold, dxy, y10, inr, vix, silver, spx, etf, goldM, cotD, nws, tips] = await Promise.all([
+  const isSi = req.query.m === "silver", safe = (p) => p.catch(() => null);
+  const [gc, dxy, y10, inr, vix, si, spx, etf, goldM, cotD, nws, tips] = await Promise.all([
     safe(yq("GC=F")), safe(yq("DX-Y.NYB")), safe(yq("^TNX")), safe(yq("INR=X")), safe(yq("^VIX")),
-    safe(yq("SI=F")), safe(yq("^GSPC")), safe(yq("GOLDBEES.NS")), safe(yq("GC=F", "10y", "1mo")),
-    safe(cot()), safe(news()), safe(fred("DFII10")),
+    safe(yq("SI=F")), safe(yq("^GSPC")), safe(yq(isSi ? "SILVERBEES.NS" : "GOLDBEES.NS")), safe(yq(isSi ? "SI=F" : "GC=F", "10y", "1mo")),
+    safe(cot(isSi ? "084691" : "088691")), safe(news(isSi ? "silver" : "gold")), safe(fred("DFII10")),
   ]);
-  if (!gold) return res.status(502).json({ error: "Gold feed unavailable" });
+  const gold = isSi ? si : gc, silver = si;
+  if (!gold) return res.status(502).json({ error: "Price feed unavailable" });
 
   const g = gold.closes, S = [];
   const add = (name, value, read, score, w) => S.push({ name, value, read, score: clamp(score), w });
@@ -66,7 +67,8 @@ module.exports = async (req, res) => {
   if (y10) add("US 10Y yield 20d (bp)", ((y10.closes.at(-1) - y10.closes.at(-21)) * 10).toFixed(0), y10.closes.at(-1) < y10.closes.at(-21) ? "Falling yields support gold" : "Rising yields pressure gold", -(y10.closes.at(-1) - y10.closes.at(-21)) / 0.3, 2);
   if (tips) add("10Y real yield (FRED)", tips[0].toFixed(2) + "%", tips[0] < tips[tips.length - 1] ? "Falling real yields: bullish" : "Rising real yields: bearish", (tips[tips.length - 1] - tips[0]) / 0.25, 2.5);
   if (vix) add("VIX", vix.price.toFixed(1), vix.price > 22 ? "Risk-off: haven demand" : "Calm markets", (vix.price - 18) / 15, 0.75);
-  if (silver) add("Gold/Silver ratio", (gold.price / silver.price).toFixed(1), gold.price / silver.price > 85 ? "Gold rich vs silver" : "Normal range", (80 - gold.price / silver.price) / 30, 0.5);
+  if (gc && si) { const ra = gc.price / si.price; add("Gold/Silver ratio", ra.toFixed(1), ra > 85 ? "Silver cheap vs gold" : ra < 70 ? "Silver rich vs gold" : "Normal range", isSi ? (ra - 80) / 30 : (80 - ra) / 30, 0.75); }
+  if (isSi && spx) add("S&P 500 20d (industrial demand)", chg(spx.closes, 20).toFixed(2) + "%", chg(spx.closes, 20) > 0 ? "Risk-on supports silver" : "Risk-off weighs on silver", chg(spx.closes, 20) / 5, 1.25);
   if (cotD) add("COT managed-money net (3y pctile)", cotD.pct.toFixed(0) + "%", cotD.pct < 30 ? "Speculators washed out (contrarian buy)" : cotD.pct > 80 ? "Crowded long" : "Mid-range", (50 - cotD.pct) / 40, 1.5);
   if (goldM) {
     const by = Array.from({ length: 12 }, () => []);
@@ -84,7 +86,7 @@ module.exports = async (req, res) => {
   res.setHeader("Cache-Control", "s-maxage=60, stale-while-revalidate=120");
   res.json({
     ts: Date.now(), score, verdict, signals: S, season,
-    mkt: { xau: gold.price, usdinr: inr?.price, dxy: dxy?.price, y10: y10?.price, vix: vix?.price, silver: silver?.price, spx: spx?.price, goldbees: etf?.price, xauChg1d: chg(g, 1), xauChg5d: chg(g, 5), spark: g.slice(-90) },
+    mkt: { metal: isSi ? "silver" : "gold", xau: gold.price, usdinr: inr?.price, dxy: dxy?.price, y10: y10?.price, vix: vix?.price, silver: silver?.price, spx: spx?.price, goldbees: etf?.price, xauChg1d: chg(g, 1), xauChg5d: chg(g, 5), spark: g.slice(-90) },
     cot: cotD, news: nws || [], realYield: !!tips,
   });
 };
