@@ -1549,7 +1549,7 @@
   const ls = { get(k, d) { try { const v = JSON.parse(localStorage.getItem(k)); return v == null ? d : v; } catch (e) { return d; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} } };
   let M = location.hash === '#silver' ? 'silver' : 'gold';
   const D = { gold: null, silver: null }, ovr = {}, ENTRY = {};
-  let lastSig = '';
+  let lastSig = '', REFRESH = ls.get('ef_refresh', 120), timer = null, lastOk = 0;
   const unitOf = (mt) => (mt === 'silver' ? 1000 : 10), UNIT = () => (M === 'silver' ? 1000 : 10), NM = () => (M === 'silver' ? 'Silver' : 'Gold');
   const CALC = ls.get('ef_calc', { gold: { basis: 450, spread: 600 }, silver: { basis: 700, spread: 900 } });
   const sgn = (x, d = 1) => (x >= 0 ? '+' : '') + Number(x).toFixed(d);
@@ -1741,9 +1741,9 @@
     const ctrl = document.querySelector('header .flex.flex-wrap.items-center.gap-2');
     if (ctrl) ctrl.insertAdjacentHTML('afterbegin', '<div class="inline-flex rounded-lg overflow-hidden border border-slate-700 text-xs font-mono font-semibold"><button id="ef-mg" class="px-3 py-1.5">Gold</button><button id="ef-ms" class="px-3 py-1.5">Silver</button></div>');
     const sec = document.createElement('section'); sec.id = 'ef-live'; sec.className = 'rounded-2xl bg-slate-900/95 border border-slate-800 p-4 space-y-3';
-    sec.innerHTML = '<div id="ef-banner" class="hidden cursor-pointer px-3 py-2 rounded-lg bg-amber-500/20 border border-amber-500/40 text-amber-200 text-xs font-mono"></div><div class="flex flex-wrap items-center gap-3"><div id="ef-scores" class="flex flex-wrap gap-3"></div><button id="ef-flags" class="ml-auto text-xs font-mono px-3 py-1.5 rounded-lg border border-slate-700 bg-slate-950/60"></button></div><div id="ef-tech" class="grid grid-cols-2 lg:grid-cols-4 gap-2"></div><div class="rounded-lg border border-slate-800 p-2"><div class="text-[10px] font-mono text-slate-400 mb-1">TradingView reference quote (display only; the calculations use the feed above)</div><div id="ef-tv"></div></div><div class="grid lg:grid-cols-3 gap-3"><div id="ef-local" class="rounded-lg border border-slate-800 p-3"></div><div id="ef-retail" class="rounded-lg border border-slate-800 p-3"></div><div id="ef-alert" class="rounded-lg border border-slate-800 p-3"></div></div><details id="ef-manual" class="rounded-lg border border-slate-800 p-3"><summary class="cursor-pointer text-xs font-mono text-slate-300">Manual inputs you feed yourself (flags show what is due or stale)</summary><div id="ef-manual-body" class="mt-2 overflow-x-auto"></div></details>';
+    sec.innerHTML = '<div id="ef-banner" class="hidden cursor-pointer px-3 py-2 rounded-lg bg-amber-500/20 border border-amber-500/40 text-amber-200 text-xs font-mono"></div><div class="flex flex-wrap items-center gap-3"><div id="ef-scores" class="flex flex-wrap gap-3"></div><div class="ml-auto flex flex-wrap items-center gap-2"><label class="text-[11px] font-mono text-slate-400">Refresh <select id="ef-refresh" class="bg-slate-950 border border-slate-700 rounded px-1 py-1 text-xs font-mono text-white"><option value="30">30 s</option><option value="60">1 min</option><option value="120">2 min</option><option value="300">5 min</option><option value="600">10 min</option></select></label><span id="ef-td-note" class="text-[10px] font-mono text-slate-500"></span><button id="ef-flags" class="text-xs font-mono px-3 py-1.5 rounded-lg border border-slate-700 bg-slate-950/60"></button></div></div><div id="ef-tech" class="grid grid-cols-2 lg:grid-cols-4 gap-2"></div><div class="rounded-lg border border-slate-800 p-2"><label class="flex items-center gap-2 text-[11px] font-mono text-slate-300 cursor-pointer"><input type="checkbox" id="ef-tv-on" class="accent-amber-500"> Show TradingView reference quote (display only; the calculations use the feed above)</label><div id="ef-tv" class="mt-1"></div></div><div class="grid lg:grid-cols-3 gap-3"><div id="ef-local" class="rounded-lg border border-slate-800 p-3"></div><div id="ef-retail" class="rounded-lg border border-slate-800 p-3"></div><div id="ef-alert" class="rounded-lg border border-slate-800 p-3"></div></div><details id="ef-manual" class="rounded-lg border border-slate-800 p-3"><summary class="cursor-pointer text-xs font-mono text-slate-300">Manual inputs you feed yourself (flags show what is due or stale)</summary><div id="ef-manual-body" class="mt-2 overflow-x-auto"></div></details>';
     document.querySelector('main').prepend(sec);
-    manualHTML(); styleToggle(); tv();
+    manualHTML(); styleToggle(); tv(); $('ef-refresh').value = String(REFRESH); tdNote();
     document.addEventListener('click', (ev) => {
       const t = ev.target.closest('button, #ef-banner'); if (!t) return;
       if (t.id === 'ef-mg') setMode('gold'); else if (t.id === 'ef-ms') setMode('silver');
@@ -1768,21 +1768,26 @@
         manualHTML(); if (D[M]) strip(D[M]);
       }
     });
-    document.addEventListener('change', (ev) => { if (ev.target.id === 'ef-thr') { const A = ls.get('ef_alert', { on: false, thr: 56 }); A.thr = +ev.target.value || 56; ls.set('ef_alert', A); } });
+    document.addEventListener('change', (ev) => {
+      if (ev.target.id === 'ef-refresh') { REFRESH = +ev.target.value; ls.set('ef_refresh', REFRESH); schedule(); tdNote(); }
+      if (ev.target.id === 'ef-tv-on') { ls.set('ef_tv', ev.target.checked); tv(); } if (ev.target.id === 'ef-thr') { const A = ls.get('ef_alert', { on: false, thr: 56 }); A.thr = +ev.target.value || 56; ls.set('ef_alert', A); } });
   }
   function tv() {
     const box = $('ef-tv'); if (!box) return;
+    $('ef-tv-on').checked = !!ls.get('ef_tv', false);
     box.innerHTML = '';
+    if (!ls.get('ef_tv', false)) return;
     const w = document.createElement('div'), inner = document.createElement('div'), sc = document.createElement('script');
     w.className = 'tradingview-widget-container'; inner.className = 'tradingview-widget-container__widget'; w.appendChild(inner);
     sc.src = 'https://s3.tradingview.com/external-embedding/embed-widget-single-quote.js'; sc.async = true;
     sc.text = JSON.stringify({ symbol: M === 'silver' ? 'FX_IDC:XAGUSD' : 'FX_IDC:XAUUSD', width: '100%', colorTheme: 'dark', isTransparent: true, locale: 'en' });
     w.appendChild(sc); box.appendChild(w);
   }
+  const tdNote = () => { $('ef-td-note').textContent = `≈ ${Math.round(86400 / REFRESH)} Twelve Data calls/day if left open 24 h (free limit 800); paused while the tab is hidden`; };
   function styleToggle() {
     [['ef-mg', 'gold'], ['ef-ms', 'silver']].forEach(([id, m]) => { const b = $(id); if (b) b.className = 'px-3 py-1.5 ' + (m === M ? 'bg-amber-500 text-slate-950' : 'bg-slate-900 text-slate-300 hover:bg-slate-800'); });
   }
-  function setMode(m) { if (m === M) return; M = m; location.hash = m === 'silver' ? 'silver' : ''; styleToggle(); tv(); manualHTML(); if (D[M]) apply(); else sync(); }
+  function setMode(m) { if (m === M) return; M = m; location.hash = m === 'silver' ? 'silver' : ''; styleToggle(); tv(); manualHTML(); if (D[M]) apply(); sync(); }
 
   // ---- data sync ----
   function configUI(d) {
@@ -1819,11 +1824,11 @@
   }
   async function sync() {
     try {
-      const got = await Promise.all(['gold', 'silver'].map((m) => fetch('/api/edgefinder?m=' + m).then((r) => { if (!r.ok) throw new Error(m + ' ' + r.status); return r.json(); }).catch((e) => ({ err: e.message }))));
+      const got = await Promise.all(['gold', 'silver'].map((m) => fetch('/api/edgefinder?m=' + m + (m === M ? '&live=1' : '')).then((r) => { if (!r.ok) throw new Error(m + ' ' + r.status); return r.json(); }).catch((e) => ({ err: e.message }))));
       ['gold', 'silver'].forEach((m, i) => { if (!got[i].err) D[m] = got[i]; });
       const errs = got.filter((g) => g.err).map((g) => g.err);
       if (!D[M]) throw new Error(errs[0] || 'no data');
-      apply(); alerts();
+      apply(); alerts(); lastOk = Date.now();
       badge('LIVE ' + new Date(D[M].ts).toLocaleTimeString() + (errs.length ? ' · partial: ' + errs.join(', ') : '') + (D[M].fred ? '' : ' · no FRED key') + (/^Spot/.test(D[M].src || '') ? '' : ' · price: futures fallback') + (D[M].priceTime && D[M].ts - D[M].priceTime > 180000 ? ` · price ${Math.round((D[M].ts - D[M].priceTime) / 60000)}m old` : ''), !errs.length);
     } catch (e) { badge('Feed error: ' + e.message, false); }
   }
@@ -1834,7 +1839,9 @@
   const _rs = window.resetAllToAnchor;
   window.resetAllToAnchor = function () { _rs(); Object.keys(ovr).forEach((k) => delete ovr[k]); sync(); };
   window.liveSync = sync;
-  window.addEventListener('DOMContentLoaded', () => { build(); sync(); setInterval(sync, 30000); });
+  const schedule = () => { clearInterval(timer); timer = setInterval(() => { if (!document.hidden) sync(); }, REFRESH * 1000); };
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - lastOk > REFRESH * 1000) sync(); });
+  window.addEventListener('DOMContentLoaded', () => { build(); sync(); schedule(); });
 })();
 </script>
 
