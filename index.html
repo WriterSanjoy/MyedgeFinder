@@ -1549,7 +1549,7 @@
   const ls = { get(k, d) { try { const v = JSON.parse(localStorage.getItem(k)); return v == null ? d : v; } catch (e) { return d; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} } };
   let M = location.hash === '#silver' ? 'silver' : 'gold';
   const D = { gold: null, silver: null }, ovr = {}, ENTRY = {};
-  const UNIT = () => (M === 'silver' ? 1000 : 10), NM = () => (M === 'silver' ? 'Silver' : 'Gold');
+  const unitOf = (mt) => (mt === 'silver' ? 1000 : 10), UNIT = () => (M === 'silver' ? 1000 : 10), NM = () => (M === 'silver' ? 'Silver' : 'Gold');
   const CALC = ls.get('ef_calc', { gold: { basis: 450, spread: 600 }, silver: { basis: 700, spread: 900 } });
   const sgn = (x, d = 1) => (x >= 0 ? '+' : '') + Number(x).toFixed(d);
   const fmt = (x, d = 0) => Number(x).toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
@@ -1560,9 +1560,9 @@
   const MAN = [
     { id: 'beige_book', shared: true, ttl: 45, label: 'Fed Beige Book tone', hint: 'e.g. Modest / Cooling', bench: 'Moderate growth' },
     { id: 'global_etf', ttl: 7, label: { gold: 'Gold ETF flows (GLD/IAU)', silver: 'Silver ETF flows (SLV)' }, hint: 'e.g. -6.4t / wk', bench: 'Flow trend' },
-    { id: 'central_banks', goldOnly: true, ttl: 100, label: 'WGC central-bank net buying', hint: 'e.g. +238t / qtr', bench: '5Y avg ~200t / qtr' },
+    { id: 'central_banks', goldOnly: true, ttl: 100, label: 'WGC central-bank net buying', hint: 'e.g. 321t in Q3', bench: '5Y avg 227t / qtr (WGC)' },
     { id: 'retail_contrarian', ttl: 7, label: 'Retail sentiment (% bullish)', hint: 'e.g. 31% bullish', bench: 'Contrarian: <35% = buy' },
-    { id: 'india_duty_etf', ttl: 31, label: 'India demand: AMFI ETF inflows', hint: 'e.g. ₹1,420Cr inflow', bench: 'Monthly AMFI data' },
+    { id: 'india_duty_etf', ttl: 31, label: { gold: 'India demand: AMFI gold ETF inflows', silver: 'India demand: AMFI silver ETF inflows' }, hint: 'e.g. ₹3,474 cr, Oct (ETF row only)', bench: 'AMFI monthly, category row' },
   ];
   const LIVE_IDS = ['tips_yield', 'dxy_index', 'fed_funds', 'us_core_pce', 'us_nfp', 'cot_net', 'cot_index', 'dist_200dma', 'weekly_rsi', 'seasonality_nov_feb', 'usd_inr_trend', 'fomc_cut_prob'];
   const ageD = (u) => Math.floor((Date.now() - new Date(u + 'T00:00:00')) / 864e5);
@@ -1596,10 +1596,10 @@
       const cur = inds.find((i) => i.id === u.id);
       if (cur) Object.assign(cur, u); else inds.push(Object.assign({ pillar: 'US_MACRO', name: u.id }, u));
     });
-    const lr = ls.get('ef_local', {})[mt];
-    if (lr && d && ageD(lr.updated) <= 2) {
-      const pr = ((lr.b != null ? lr.b : lr.v - landedFor(mt)) / landedFor(mt)) * 100;
-      inds.push({ id: 'local_prem', pillar: 'INDIA_FX', name: `India local rate vs import parity • manual ${ageD(lr.updated) <= 1 ? '🟢' : '🟡'}`, reading: `${sgn(pr, 2)}% (₹${fmt(lr.v)})`, benchmark: 'Discount = better entry price', trend: pr < 0 ? 'DOWN' : 'UP', score: pr < -1.5 ? 2 : pr < -0.5 ? 1 : pr > 3 ? -2 : pr > 1.5 ? -1 : 0, logic: 'MCX futures price you entered versus landed import parity (duty included). A discount means domestic buyers pay less than import cost.' });
+    const rt = ls.get('ef_retail', {})[mt];
+    if (rt && d && ageD(rt.updated) <= 2) {
+      const pg = landedFor(mt) / unitOf(mt), pr = (rt.v / pg - 1) * 100;
+      inds.push({ id: 'local_prem', pillar: 'INDIA_FX', name: `City retail rate vs import parity • manual ${ageD(rt.updated) <= 1 ? '🟢' : '🟡'}`, reading: `${sgn(pr, 2)}% (₹${fmt(rt.v)}/g)`, benchmark: 'Discount = better entry price', trend: pr < 0 ? 'DOWN' : 'UP', score: pr < -1.5 ? 2 : pr < -0.5 ? 1 : pr > 3 ? -2 : pr > 1.5 ? -1 : 0, logic: 'Your city board rate (ex-GST, per gram) against landed import parity including duty. A discount means local buyers pay less than import cost.' });
     }
     inds.forEach((i) => { if (ovr[i.id] !== undefined) i.score = ovr[i.id]; });
     return inds;
@@ -1668,7 +1668,7 @@
     $('verdict-xau-zone').textContent = `$${fmt(lo, dec)}–$${fmt(hi, dec)}`; $('verdict-xau-zone').previousElementSibling.textContent = 'PULLBACK ZONE (½–2 WEEKLY ATR)';
     $('verdict-mcx-zone').textContent = `₹${(calculateIndiaParity(lo).mcxFutures10g / 1e5).toFixed(2)}L–₹${(calculateIndiaParity(hi).mcxFutures10g / 1e5).toFixed(2)}L`; $('verdict-mcx-zone').previousElementSibling.textContent = 'MCX EQUIVALENT';
     setTile('ticker-xau', `${d.dd.toFixed(1)}% ATH`, `52w: $${fmt(d.xauLo, dec)}–$${fmt(d.xauHi, dec)}`);
-    { const lb = tileOf('ticker-xau'); if (lb) { const sp = lb.querySelector('div span:first-child'); if (sp) sp.textContent = `${sil ? 'XAG' : 'XAU'}/USD ${/^Spot/.test(d.src) ? 'SPOT' : '(COMEX FUT)'}`; lb.title = `Price source: ${d.src}` + (d.fut ? ` · front-month futures $${fmt(d.fut, dec)}` : ''); } }
+    { const lb = tileOf('ticker-xau'); if (lb) { const sp = lb.querySelector('div span:first-child'); if (sp) sp.textContent = `${sil ? 'XAG' : 'XAU'}/USD ${/^Spot/.test(d.src) ? 'SPOT' : '(COMEX FUT)'}`; lb.title = `Price source: ${d.src}` + (d.fut ? ` · front-month futures $${fmt(d.fut, dec)}` : '') + (d.diag ? '\n' + d.diag.map((x) => `${x.s}: ${x.ok ? 'ok ' + x.price : x.err}`).join('\n') : ''); } }
     if (d.inrLo) setTile('ticker-usdinr', null, `30d: ₹${d.inrLo.toFixed(2)} – ₹${d.inrHi.toFixed(2)}`);
     if (d.tips != null) setTile('ticker-tips', null, 'FRED DFII10 (latest)');
     if (d.dxySma) setTile('ticker-dxy', null, `200D SMA: ${d.dxySma.toFixed(2)}`);
@@ -1707,8 +1707,10 @@
       + cell((sil ? 'SILVERBEES' : 'GOLDBEES') + ' ETF (NSE)', d.etf ? '₹' + d.etf.price.toFixed(2) : 'n/a', d.etf ? `${sgn(d.etf.chg, 2)}% today` : 'feed unavailable')
       + cell('50-DAY AVERAGE', '$' + fmt(d.m50, sil ? 2 : 0), `Price ${sgn((d.xau / d.m50 - 1) * 100)}% vs 50DMA`)
       + cell('DAILY RSI (14)', d.rsi14.toFixed(1), d.rsi14 < 30 ? 'Oversold' : d.rsi14 > 70 ? 'Overbought' : 'Neutral');
-    const lr = ls.get('ef_local', {})[M], bad = MAN.filter((x) => !(x.goldOnly && sil)).filter((x) => manFlag(x, M).bad).length + (lr && ageD(lr.updated) <= 2 ? 0 : 1);
+    const lr = ls.get('ef_local', {})[M], bad = MAN.filter((x) => !(x.goldOnly && sil)).filter((x) => manFlag(x, M).bad).length + (lr && ageD(lr.updated) <= 2 ? 0 : 1) + (ls.get('ef_retail', {})[M] && ageD(ls.get('ef_retail', {})[M].updated) <= 2 ? 0 : 1);
     $('ef-flags').textContent = bad ? `🔴 ${bad} manual input${bad > 1 ? 's' : ''} need attention` : '🟢 Manual inputs up to date';
+    const rtv = ls.get('ef_retail', {})[M], ro = $('ef-retail-out');
+    if (ro) ro.textContent = rtv ? `${sgn((rtv.v / (landedFor(M) / unitOf(M)) - 1) * 100, 2)}% vs import parity ₹${fmt(landedFor(M) / unitOf(M))}/g · ${flagOf(1, rtv.updated).c} ${rtv.updated}` : `Not set. Import parity is about ₹${fmt(landedFor(M) / unitOf(M))}/g now; a board rate far from that is probably the wrong unit.`;
     const out = $('ef-local-out');
     if (out) { if (lr) { const bs = lr.b != null ? lr.b : lr.v - landedFor(M), pr = (bs / landedFor(M)) * 100; out.textContent = `Implied basis ${sgn(bs, 0)} (${sgn(pr, 2)}% of parity ₹${fmt(landedFor(M))}) · ${ageD(lr.updated) <= 2 ? 'applied to the MCX card' : 'older than 2 days, not applied'} · ${flagOf(1, lr.updated).c} ${lr.updated}`; } else out.textContent = 'Not set: the MCX card uses your basis slider. Enter today’s MCX price to calibrate it.'; }
   }
@@ -1720,6 +1722,8 @@
     $('ef-manual-body').innerHTML = `<div class="text-[11px] text-slate-400 mb-2">Score from the metal's point of view: +2 strongly bullish, 0 neutral, −2 strongly bearish. Rows turn 🟡 when due and 🔴 when stale; unset rows score neutral until you fill them in.</div><table class="w-full text-left"><thead><tr class="text-[10px] font-mono text-slate-400"><th>Input</th><th>Reading</th><th>Score</th><th>Updated</th><th></th></tr></thead><tbody>${rows}</tbody></table>`;
     const lr = ls.get('ef_local', {})[M], A = ls.get('ef_alert', { on: false, thr: 56 });
     $('ef-local').innerHTML = `<div class="text-[11px] font-mono text-slate-300 mb-1">MCX calibration: nearby ${sil ? 'SILVERM futures (₹ per kg)' : 'GOLDM futures (₹ per 10g)'}. Sets the basis so the MCX card matches the market</div><div class="flex gap-2"><input id="ef-local-in" type="number" value="${lr ? lr.v : ''}" placeholder="MCX price" class="flex-1 bg-slate-950 border border-slate-700 rounded px-2 py-1 text-xs font-mono text-white"><button id="ef-local-save" class="px-3 py-1 rounded bg-amber-500 text-slate-950 text-xs font-bold">Save</button></div><div id="ef-local-out" class="text-[11px] font-mono text-slate-400 mt-1"></div>`;
+    const rt = ls.get('ef_retail', {})[M];
+    $('ef-retail').innerHTML = `<div class="text-[11px] font-mono text-slate-300 mb-1">City retail rate (₹ per gram, ${sil ? '999' : '24K'}, ex-GST): e.g. GoodReturns Kolkata</div><div class="flex gap-2"><input id="ef-retail-in" type="number" value="${rt ? rt.v : ''}" placeholder="₹ per gram" class="flex-1 bg-slate-950 border border-slate-700 rounded px-2 py-1 text-xs font-mono text-white"><button id="ef-retail-save" class="px-3 py-1 rounded bg-amber-500 text-slate-950 text-xs font-bold">Save</button></div><div id="ef-retail-out" class="text-[11px] font-mono text-slate-400 mt-1"></div>`;
     $('ef-alert').innerHTML = `<div class="text-[11px] font-mono text-slate-300 mb-1">Score alert (works while this page is open)</div><div class="flex gap-2 items-center"><span class="text-xs text-slate-400">Notify when an entry score crosses</span><input id="ef-thr" type="number" min="0" max="100" value="${A.thr}" class="w-16 bg-slate-950 border border-slate-700 rounded px-2 py-1 text-xs font-mono text-white"><button id="ef-alert-btn" class="px-3 py-1 rounded text-xs font-bold ${A.on ? 'bg-emerald-500 text-slate-950' : 'bg-slate-700 text-white'}">${A.on ? 'Alerts ON' : 'Turn on'}</button></div>`;
   }
   function fire(mt, e, up) {
@@ -1736,7 +1740,7 @@
     const ctrl = document.querySelector('header .flex.flex-wrap.items-center.gap-2');
     if (ctrl) ctrl.insertAdjacentHTML('afterbegin', '<div class="inline-flex rounded-lg overflow-hidden border border-slate-700 text-xs font-mono font-semibold"><button id="ef-mg" class="px-3 py-1.5">Gold</button><button id="ef-ms" class="px-3 py-1.5">Silver</button></div>');
     const sec = document.createElement('section'); sec.id = 'ef-live'; sec.className = 'rounded-2xl bg-slate-900/95 border border-slate-800 p-4 space-y-3';
-    sec.innerHTML = '<div id="ef-banner" class="hidden cursor-pointer px-3 py-2 rounded-lg bg-amber-500/20 border border-amber-500/40 text-amber-200 text-xs font-mono"></div><div class="flex flex-wrap items-center gap-3"><div id="ef-scores" class="flex flex-wrap gap-3"></div><button id="ef-flags" class="ml-auto text-xs font-mono px-3 py-1.5 rounded-lg border border-slate-700 bg-slate-950/60"></button></div><div id="ef-tech" class="grid grid-cols-2 lg:grid-cols-4 gap-2"></div><div class="grid lg:grid-cols-2 gap-3"><div id="ef-local" class="rounded-lg border border-slate-800 p-3"></div><div id="ef-alert" class="rounded-lg border border-slate-800 p-3"></div></div><details id="ef-manual" class="rounded-lg border border-slate-800 p-3"><summary class="cursor-pointer text-xs font-mono text-slate-300">Manual inputs you feed yourself (flags show what is due or stale)</summary><div id="ef-manual-body" class="mt-2 overflow-x-auto"></div></details>';
+    sec.innerHTML = '<div id="ef-banner" class="hidden cursor-pointer px-3 py-2 rounded-lg bg-amber-500/20 border border-amber-500/40 text-amber-200 text-xs font-mono"></div><div class="flex flex-wrap items-center gap-3"><div id="ef-scores" class="flex flex-wrap gap-3"></div><button id="ef-flags" class="ml-auto text-xs font-mono px-3 py-1.5 rounded-lg border border-slate-700 bg-slate-950/60"></button></div><div id="ef-tech" class="grid grid-cols-2 lg:grid-cols-4 gap-2"></div><div class="grid lg:grid-cols-3 gap-3"><div id="ef-local" class="rounded-lg border border-slate-800 p-3"></div><div id="ef-retail" class="rounded-lg border border-slate-800 p-3"></div><div id="ef-alert" class="rounded-lg border border-slate-800 p-3"></div></div><details id="ef-manual" class="rounded-lg border border-slate-800 p-3"><summary class="cursor-pointer text-xs font-mono text-slate-300">Manual inputs you feed yourself (flags show what is due or stale)</summary><div id="ef-manual-body" class="mt-2 overflow-x-auto"></div></details>';
     document.querySelector('main').prepend(sec);
     manualHTML(); styleToggle();
     document.addEventListener('click', (ev) => {
@@ -1751,7 +1755,12 @@
         ls.set('ef_manual', man); manualHTML(); if (D[M]) apply();
       } else if (t.id === 'ef-local-save') {
         const v = parseFloat($('ef-local-in').value); if (!(v > 0)) return;
+        { const L = landedFor(M); if (Math.abs(v / L - 1) > 0.12) { $('ef-local-out').textContent = Math.abs((v * unitOf(M)) / L - 1) < 0.4 ? 'That looks like a per-gram rate: use the city retail box. This one takes the MCX futures price per ' + (M === 'silver' ? 'kg' : '10g') + '.' : `Out of range: parity is about ₹${fmt(L)}, so expect ₹${fmt(L * 0.88)}–₹${fmt(L * 1.12)}.`; return; } }
         const o = ls.get('ef_local', {}); o[M] = { v, b: v - landedFor(M), updated: new Date().toISOString().slice(0, 10) }; ls.set('ef_local', o); if (D[M]) apply();
+      } else if (t.id === 'ef-retail-save') {
+        const v = parseFloat($('ef-retail-in').value); if (!(v > 0)) return;
+        const pg = landedFor(M) / unitOf(M); if (v < pg * 0.6 || v > pg * 1.6) { $('ef-retail-out').textContent = `Out of range: import parity is about ₹${fmt(pg)}/g. Enter the per-gram board rate.`; return; }
+        const o = ls.get('ef_retail', {}); o[M] = { v, updated: new Date().toISOString().slice(0, 10) }; ls.set('ef_retail', o); if (D[M]) apply();
       } else if (t.id === 'ef-alert-btn') {
         const A = ls.get('ef_alert', { on: false, thr: 56 }); A.on = !A.on; A.thr = +$('ef-thr').value || 56; ls.set('ef_alert', A);
         try { if (A.on && window.Notification && Notification.permission === 'default') Notification.requestPermission(); } catch (x) {}
@@ -1775,8 +1784,14 @@
     put('ticker-xau', state.xau, 2); put('ticker-usdinr', state.usdinr, 2); put('ticker-tips', state.tips, 2); put('ticker-dxy', state.dxy, 2);
     put('calc-xau-slider', state.xau, 2); put('calc-inr-slider', state.usdinr, 2); b.value = state.basis; s.value = state.spread;
   }
+  function fixLocal() {  // older versions accepted any number; move per-gram entries to the retail box and drop impossible ones
+    const o = ls.get('ef_local', {}), r = ls.get('ef_retail', {}); let ch = false;
+    ['gold', 'silver'].forEach((mt) => { const lr = o[mt]; if (!lr || !D[mt]) return; const L = landedFor(mt); if (Math.abs(lr.v / L - 1) > 0.12) { if (Math.abs((lr.v * unitOf(mt)) / L - 1) < 0.2 && !r[mt]) r[mt] = { v: lr.v, updated: lr.updated }; delete o[mt]; ch = true; } });
+    if (ch) { ls.set('ef_local', o); ls.set('ef_retail', r); manualHTML(); }
+  }
   function apply() {
     const d = D[M];
+    if (D.gold || D.silver) fixLocal();
     state.xau = d.xau; if (d.usdinr) state.usdinr = d.usdinr; if (d.tips != null) state.tips = d.tips; if (d.dxy) state.dxy = d.dxy;
     state.basis = CALC[M].basis; state.spread = CALC[M].spread;
     { const lb = ls.get('ef_local', {})[M]; if (lb && lb.b != null && ageD(lb.updated) <= 2) state.basis = Math.round(lb.b); }
