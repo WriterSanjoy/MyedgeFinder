@@ -1549,6 +1549,7 @@
   const ls = { get(k, d) { try { const v = JSON.parse(localStorage.getItem(k)); return v == null ? d : v; } catch (e) { return d; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} } };
   let M = location.hash === '#silver' ? 'silver' : 'gold';
   const D = { gold: null, silver: null }, ovr = {}, ENTRY = {};
+  let lastSig = '';
   const unitOf = (mt) => (mt === 'silver' ? 1000 : 10), UNIT = () => (M === 'silver' ? 1000 : 10), NM = () => (M === 'silver' ? 'Silver' : 'Gold');
   const CALC = ls.get('ef_calc', { gold: { basis: 450, spread: 600 }, silver: { basis: 700, spread: 900 } });
   const sgn = (x, d = 1) => (x >= 0 ? '+' : '') + Number(x).toFixed(d);
@@ -1561,10 +1562,9 @@
     { id: 'beige_book', shared: true, ttl: 45, label: 'Fed Beige Book tone', hint: 'e.g. Modest / Cooling', bench: 'Moderate growth' },
     { id: 'global_etf', ttl: 7, label: { gold: 'Gold ETF flows (GLD/IAU)', silver: 'Silver ETF flows (SLV)' }, hint: 'e.g. -6.4t / wk', bench: 'Flow trend' },
     { id: 'central_banks', goldOnly: true, ttl: 100, label: 'WGC central-bank net buying', hint: 'e.g. 321t in Q3', bench: '5Y avg 227t / qtr (WGC)' },
-    { id: 'retail_contrarian', ttl: 7, label: 'Retail sentiment (% bullish)', hint: 'e.g. 31% bullish', bench: 'Contrarian: <35% = buy' },
     { id: 'india_duty_etf', ttl: 31, label: { gold: 'India demand: AMFI gold ETF inflows', silver: 'India demand: AMFI silver ETF inflows' }, hint: 'e.g. ₹3,474 cr, Oct (ETF row only)', bench: 'AMFI monthly, category row' },
   ];
-  const LIVE_IDS = ['tips_yield', 'dxy_index', 'fed_funds', 'us_core_pce', 'us_nfp', 'cot_net', 'cot_index', 'dist_200dma', 'weekly_rsi', 'seasonality_nov_feb', 'usd_inr_trend', 'fomc_cut_prob'];
+  const LIVE_IDS = ['tips_yield', 'dxy_index', 'fed_funds', 'us_core_pce', 'us_nfp', 'cot_net', 'cot_index', 'dist_200dma', 'weekly_rsi', 'seasonality_nov_feb', 'usd_inr_trend', 'fomc_cut_prob', 'retail_contrarian'];
   const ageD = (u) => Math.floor((Date.now() - new Date(u + 'T00:00:00')) / 864e5);
   function flagOf(ttl, upd) {
     if (!upd) return { c: '🔴', t: 'Not set: placeholder in use', bad: true };
@@ -1573,6 +1573,7 @@
     if (a > ttl * 0.7) return { c: '🟡', t: `Due soon (${a}d old)`, bad: false };
     return { c: '🟢', t: `Fresh (${a}d old)`, bad: false };
   }
+  const isLive = (def, mt) => !!(D[mt] && D[mt].ind && D[mt].ind.some((i) => i.id === def.id));
   const manRec = (def, mt) => ls.get('ef_manual', {})[def.id + '|' + (def.shared ? 'all' : mt)];
   const manFlag = (def, mt) => { const r = manRec(def, mt); return flagOf(def.ttl, r && r.updated); };
   const landedFor = (mt) => (D[mt].xau / 31.1035) * state.usdinr * (mt === 'silver' ? 1000 : 10) * (1 + state.duty / 100);
@@ -1668,7 +1669,7 @@
     $('verdict-xau-zone').textContent = `$${fmt(lo, dec)}–$${fmt(hi, dec)}`; $('verdict-xau-zone').previousElementSibling.textContent = 'PULLBACK ZONE (½–2 WEEKLY ATR)';
     $('verdict-mcx-zone').textContent = `₹${(calculateIndiaParity(lo).mcxFutures10g / 1e5).toFixed(2)}L–₹${(calculateIndiaParity(hi).mcxFutures10g / 1e5).toFixed(2)}L`; $('verdict-mcx-zone').previousElementSibling.textContent = 'MCX EQUIVALENT';
     setTile('ticker-xau', `${d.dd.toFixed(1)}% ATH`, `52w: $${fmt(d.xauLo, dec)}–$${fmt(d.xauHi, dec)}`);
-    { const lb = tileOf('ticker-xau'); if (lb) { const sp = lb.querySelector('div span:first-child'); if (sp) sp.textContent = `${sil ? 'XAG' : 'XAU'}/USD ${/^Spot/.test(d.src) ? 'SPOT' : '(COMEX FUT)'}`; lb.title = `Price source: ${d.src}` + (d.fut ? ` · front-month futures $${fmt(d.fut, dec)}` : '') + (d.diag ? '\n' + d.diag.map((x) => `${x.s}: ${x.ok ? 'ok ' + x.price : x.err}`).join('\n') : ''); } }
+    { const lb = tileOf('ticker-xau'); if (lb) { const sp = lb.querySelector('div span:first-child'); if (sp) sp.textContent = `${sil ? 'XAG' : 'XAU'}/USD ${/^Spot/.test(d.src) ? 'SPOT' : '(COMEX FUT)'}`; lb.title = `Price source: ${d.src}` + (d.fut ? ` · front-month futures $${fmt(d.fut, dec)}` : '') + (d.priceTime ? `\nQuote time: ${new Date(d.priceTime).toLocaleTimeString()} (${Math.max(0, Math.round((d.ts - d.priceTime) / 1000))}s old when fetched)` : '') + (d.diag ? '\n' + d.diag.map((x) => `${x.s}: ${x.ok ? 'ok ' + fmt(x.price, 2) + (x.age != null ? ' (' + x.age + 's old)' : '') : x.err}`).join('\n') : ''); } }
     if (d.inrLo) setTile('ticker-usdinr', null, `30d: ₹${d.inrLo.toFixed(2)} – ₹${d.inrHi.toFixed(2)}`);
     if (d.tips != null) setTile('ticker-tips', null, 'FRED DFII10 (latest)');
     if (d.dxySma) setTile('ticker-dxy', null, `200D SMA: ${d.dxySma.toFixed(2)}`);
@@ -1707,7 +1708,7 @@
       + cell((sil ? 'SILVERBEES' : 'GOLDBEES') + ' ETF (NSE)', d.etf ? '₹' + d.etf.price.toFixed(2) : 'n/a', d.etf ? `${sgn(d.etf.chg, 2)}% today` : 'feed unavailable')
       + cell('50-DAY AVERAGE', '$' + fmt(d.m50, sil ? 2 : 0), `Price ${sgn((d.xau / d.m50 - 1) * 100)}% vs 50DMA`)
       + cell('DAILY RSI (14)', d.rsi14.toFixed(1), d.rsi14 < 30 ? 'Oversold' : d.rsi14 > 70 ? 'Overbought' : 'Neutral');
-    const lr = ls.get('ef_local', {})[M], bad = MAN.filter((x) => !(x.goldOnly && sil)).filter((x) => manFlag(x, M).bad).length + (lr && ageD(lr.updated) <= 2 ? 0 : 1) + (ls.get('ef_retail', {})[M] && ageD(ls.get('ef_retail', {})[M].updated) <= 2 ? 0 : 1);
+    const lr = ls.get('ef_local', {})[M], bad = MAN.filter((x) => !(x.goldOnly && sil) && !isLive(x, M)).filter((x) => manFlag(x, M).bad).length + (lr && ageD(lr.updated) <= 2 ? 0 : 1) + (ls.get('ef_retail', {})[M] && ageD(ls.get('ef_retail', {})[M].updated) <= 2 ? 0 : 1);
     $('ef-flags').textContent = bad ? `🔴 ${bad} manual input${bad > 1 ? 's' : ''} need attention` : '🟢 Manual inputs up to date';
     const rtv = ls.get('ef_retail', {})[M], ro = $('ef-retail-out');
     if (ro) ro.textContent = rtv ? `${sgn((rtv.v / (landedFor(M) / unitOf(M)) - 1) * 100, 2)}% vs import parity ₹${fmt(landedFor(M) / unitOf(M))}/g · ${flagOf(1, rtv.updated).c} ${rtv.updated}` : `Not set. Import parity is about ₹${fmt(landedFor(M) / unitOf(M))}/g now; a board rate far from that is probably the wrong unit.`;
@@ -1715,11 +1716,11 @@
     if (out) { if (lr) { const bs = lr.b != null ? lr.b : lr.v - landedFor(M), pr = (bs / landedFor(M)) * 100; out.textContent = `Implied basis ${sgn(bs, 0)} (${sgn(pr, 2)}% of parity ₹${fmt(landedFor(M))}) · ${ageD(lr.updated) <= 2 ? 'applied to the MCX card' : 'older than 2 days, not applied'} · ${flagOf(1, lr.updated).c} ${lr.updated}`; } else out.textContent = 'Not set: the MCX card uses your basis slider. Enter today’s MCX price to calibrate it.'; }
   }
   function manualHTML() {
-    const sil = M === 'silver', rows = MAN.filter((x) => !(x.goldOnly && sil)).map((def) => {
+    const sil = M === 'silver', auto = MAN.filter((x) => !(x.goldOnly && sil) && isLive(x, M)).map((x) => (typeof x.label === 'object' ? x.label[M] : x.label)), rows = MAN.filter((x) => !(x.goldOnly && sil) && !isLive(x, M)).map((def) => {
       const rec = manRec(def, M), fl = manFlag(def, M), lab = typeof def.label === 'object' ? def.label[M] : def.label;
       return `<tr class="border-t border-slate-800"><td class="py-2 pr-2 text-slate-200">${lab}<div class="text-[10px] text-slate-500">${def.hint} · refresh every ${def.ttl}d</div></td><td class="pr-2"><input data-r="${def.id}" value="${rec ? String(rec.reading).replace(/"/g, '&quot;') : ''}" placeholder="${def.hint}" class="w-full min-w-[130px] bg-slate-950 border border-slate-700 rounded px-2 py-1 text-xs font-mono text-white"></td><td class="pr-2"><select data-s="${def.id}" class="bg-slate-950 border border-slate-700 rounded px-1 py-1 text-xs font-mono text-white">${[-2, -1, 0, 1, 2].map((v) => `<option value="${v}" ${rec ? (+rec.score === v ? 'selected' : '') : (v === 0 ? 'selected' : '')}>${sgn(v, 0)}</option>`).join('')}</select></td><td class="pr-2 text-xs font-mono whitespace-nowrap" title="${fl.t}">${fl.c} ${rec ? rec.updated : 'never'}</td><td><button data-save="${def.id}" class="px-2 py-1 rounded bg-amber-500 text-slate-950 text-xs font-bold">Save</button></td></tr>`;
     }).join('');
-    $('ef-manual-body').innerHTML = `<div class="text-[11px] text-slate-400 mb-2">Score from the metal's point of view: +2 strongly bullish, 0 neutral, −2 strongly bearish. Rows turn 🟡 when due and 🔴 when stale; unset rows score neutral until you fill them in.</div><table class="w-full text-left"><thead><tr class="text-[10px] font-mono text-slate-400"><th>Input</th><th>Reading</th><th>Score</th><th>Updated</th><th></th></tr></thead><tbody>${rows}</tbody></table>`;
+    $('ef-manual-body').innerHTML = `<div class="text-[11px] text-emerald-300 mb-1">${auto.length ? 'Now fed automatically (no input needed): ' + auto.join(', ') + '.' : ''}</div><div class="text-[11px] text-slate-400 mb-2">Score from the metal's point of view: +2 strongly bullish, 0 neutral, −2 strongly bearish. Rows turn 🟡 when due and 🔴 when stale; unset rows score neutral until you fill them in.</div><table class="w-full text-left"><thead><tr class="text-[10px] font-mono text-slate-400"><th>Input</th><th>Reading</th><th>Score</th><th>Updated</th><th></th></tr></thead><tbody>${rows}</tbody></table>`;
     const lr = ls.get('ef_local', {})[M], A = ls.get('ef_alert', { on: false, thr: 56 });
     $('ef-local').innerHTML = `<div class="text-[11px] font-mono text-slate-300 mb-1">MCX calibration: nearby ${sil ? 'SILVERM futures (₹ per kg)' : 'GOLDM futures (₹ per 10g)'}. Sets the basis so the MCX card matches the market</div><div class="flex gap-2"><input id="ef-local-in" type="number" value="${lr ? lr.v : ''}" placeholder="MCX price" class="flex-1 bg-slate-950 border border-slate-700 rounded px-2 py-1 text-xs font-mono text-white"><button id="ef-local-save" class="px-3 py-1 rounded bg-amber-500 text-slate-950 text-xs font-bold">Save</button></div><div id="ef-local-out" class="text-[11px] font-mono text-slate-400 mt-1"></div>`;
     const rt = ls.get('ef_retail', {})[M];
@@ -1740,9 +1741,9 @@
     const ctrl = document.querySelector('header .flex.flex-wrap.items-center.gap-2');
     if (ctrl) ctrl.insertAdjacentHTML('afterbegin', '<div class="inline-flex rounded-lg overflow-hidden border border-slate-700 text-xs font-mono font-semibold"><button id="ef-mg" class="px-3 py-1.5">Gold</button><button id="ef-ms" class="px-3 py-1.5">Silver</button></div>');
     const sec = document.createElement('section'); sec.id = 'ef-live'; sec.className = 'rounded-2xl bg-slate-900/95 border border-slate-800 p-4 space-y-3';
-    sec.innerHTML = '<div id="ef-banner" class="hidden cursor-pointer px-3 py-2 rounded-lg bg-amber-500/20 border border-amber-500/40 text-amber-200 text-xs font-mono"></div><div class="flex flex-wrap items-center gap-3"><div id="ef-scores" class="flex flex-wrap gap-3"></div><button id="ef-flags" class="ml-auto text-xs font-mono px-3 py-1.5 rounded-lg border border-slate-700 bg-slate-950/60"></button></div><div id="ef-tech" class="grid grid-cols-2 lg:grid-cols-4 gap-2"></div><div class="grid lg:grid-cols-3 gap-3"><div id="ef-local" class="rounded-lg border border-slate-800 p-3"></div><div id="ef-retail" class="rounded-lg border border-slate-800 p-3"></div><div id="ef-alert" class="rounded-lg border border-slate-800 p-3"></div></div><details id="ef-manual" class="rounded-lg border border-slate-800 p-3"><summary class="cursor-pointer text-xs font-mono text-slate-300">Manual inputs you feed yourself (flags show what is due or stale)</summary><div id="ef-manual-body" class="mt-2 overflow-x-auto"></div></details>';
+    sec.innerHTML = '<div id="ef-banner" class="hidden cursor-pointer px-3 py-2 rounded-lg bg-amber-500/20 border border-amber-500/40 text-amber-200 text-xs font-mono"></div><div class="flex flex-wrap items-center gap-3"><div id="ef-scores" class="flex flex-wrap gap-3"></div><button id="ef-flags" class="ml-auto text-xs font-mono px-3 py-1.5 rounded-lg border border-slate-700 bg-slate-950/60"></button></div><div id="ef-tech" class="grid grid-cols-2 lg:grid-cols-4 gap-2"></div><div class="rounded-lg border border-slate-800 p-2"><div class="text-[10px] font-mono text-slate-400 mb-1">TradingView reference quote (display only; the calculations use the feed above)</div><div id="ef-tv"></div></div><div class="grid lg:grid-cols-3 gap-3"><div id="ef-local" class="rounded-lg border border-slate-800 p-3"></div><div id="ef-retail" class="rounded-lg border border-slate-800 p-3"></div><div id="ef-alert" class="rounded-lg border border-slate-800 p-3"></div></div><details id="ef-manual" class="rounded-lg border border-slate-800 p-3"><summary class="cursor-pointer text-xs font-mono text-slate-300">Manual inputs you feed yourself (flags show what is due or stale)</summary><div id="ef-manual-body" class="mt-2 overflow-x-auto"></div></details>';
     document.querySelector('main').prepend(sec);
-    manualHTML(); styleToggle();
+    manualHTML(); styleToggle(); tv();
     document.addEventListener('click', (ev) => {
       const t = ev.target.closest('button, #ef-banner'); if (!t) return;
       if (t.id === 'ef-mg') setMode('gold'); else if (t.id === 'ef-ms') setMode('silver');
@@ -1769,10 +1770,19 @@
     });
     document.addEventListener('change', (ev) => { if (ev.target.id === 'ef-thr') { const A = ls.get('ef_alert', { on: false, thr: 56 }); A.thr = +ev.target.value || 56; ls.set('ef_alert', A); } });
   }
+  function tv() {
+    const box = $('ef-tv'); if (!box) return;
+    box.innerHTML = '';
+    const w = document.createElement('div'), inner = document.createElement('div'), sc = document.createElement('script');
+    w.className = 'tradingview-widget-container'; inner.className = 'tradingview-widget-container__widget'; w.appendChild(inner);
+    sc.src = 'https://s3.tradingview.com/external-embedding/embed-widget-single-quote.js'; sc.async = true;
+    sc.text = JSON.stringify({ symbol: M === 'silver' ? 'FX_IDC:XAGUSD' : 'FX_IDC:XAUUSD', width: '100%', colorTheme: 'dark', isTransparent: true, locale: 'en' });
+    w.appendChild(sc); box.appendChild(w);
+  }
   function styleToggle() {
     [['ef-mg', 'gold'], ['ef-ms', 'silver']].forEach(([id, m]) => { const b = $(id); if (b) b.className = 'px-3 py-1.5 ' + (m === M ? 'bg-amber-500 text-slate-950' : 'bg-slate-900 text-slate-300 hover:bg-slate-800'); });
   }
-  function setMode(m) { if (m === M) return; M = m; location.hash = m === 'silver' ? 'silver' : ''; styleToggle(); manualHTML(); if (D[M]) apply(); else sync(); }
+  function setMode(m) { if (m === M) return; M = m; location.hash = m === 'silver' ? 'silver' : ''; styleToggle(); tv(); manualHTML(); if (D[M]) apply(); else sync(); }
 
   // ---- data sync ----
   function configUI(d) {
@@ -1799,6 +1809,7 @@
     const src = (D.gold || d).speakers || [];
     src.forEach((u) => { const s = state.fedSpeakers.find((x) => x.id === u.id); if (s) { s.score = u.score; s.quote = '“' + u.quote + '” (' + u.date + ')'; } });
     state.indicators = buildInds(M);
+    { const sig = M + (d.ind || []).map((i) => i.id).join(','); if (sig !== lastSig) { lastSig = sig; manualHTML(); } }
     renderDashboard();
     ['gold', 'silver'].forEach((mt) => { if (D[mt]) ENTRY[mt] = entryOf(compositeOf(buildInds(mt))); });
   }
@@ -1813,7 +1824,7 @@
       const errs = got.filter((g) => g.err).map((g) => g.err);
       if (!D[M]) throw new Error(errs[0] || 'no data');
       apply(); alerts();
-      badge('LIVE ' + new Date(D[M].ts).toLocaleTimeString() + (errs.length ? ' · partial: ' + errs.join(', ') : '') + (D[M].fred ? '' : ' · no FRED key') + (/^Spot/.test(D[M].src || '') ? '' : ' · price: futures fallback'), !errs.length);
+      badge('LIVE ' + new Date(D[M].ts).toLocaleTimeString() + (errs.length ? ' · partial: ' + errs.join(', ') : '') + (D[M].fred ? '' : ' · no FRED key') + (/^Spot/.test(D[M].src || '') ? '' : ' · price: futures fallback') + (D[M].priceTime && D[M].ts - D[M].priceTime > 180000 ? ` · price ${Math.round((D[M].ts - D[M].priceTime) / 60000)}m old` : ''), !errs.length);
     } catch (e) { badge('Feed error: ' + e.message, false); }
   }
   const _uc = window.updateCalculator;
@@ -1823,7 +1834,7 @@
   const _rs = window.resetAllToAnchor;
   window.resetAllToAnchor = function () { _rs(); Object.keys(ovr).forEach((k) => delete ovr[k]); sync(); };
   window.liveSync = sync;
-  window.addEventListener('DOMContentLoaded', () => { build(); sync(); setInterval(sync, 60000); });
+  window.addEventListener('DOMContentLoaded', () => { build(); sync(); setInterval(sync, 30000); });
 })();
 </script>
 
