@@ -10,17 +10,31 @@ const get = async (u) => {
     await new Promise((z) => setTimeout(z, 400 * (i + 1)));
   }
 };
-const t = (u) => memo(u, 45000, () => get(u));
+// prices refresh fast (15 s); weekly/monthly series 5 min; FRED, CFTC, news 10 min
+const ttlFor = (u) => (/range=1y&interval=1d/.test(u) || /stooq|gold-api|twelvedata/.test(u) ? 15000 : /yahoo/.test(u) ? 300000 : 600000);
+const t = (u) => memo(u, ttlFor(u), () => get(u));
 const j = async (u) => { const tx = await t(u); try { return JSON.parse(tx); } catch (e) { throw new Error("bad JSON: " + tx.slice(0, 60)); } };
+// SPDR Gold Shares (GLD) daily tonnes in trust, issuer archive. Best effort: if the layout changes it fails loudly in diag.
+async function gldFlow() {
+  const tx = await t("https://www.spdrgoldshares.com/assets/dynamic/GLD/GLD_US_archive_EN.csv");
+  const lines = tx.split(/\r?\n/).map((l) => l.replace(/"([^"]*)"/g, (m, g) => g.replace(/,/g, ""))), hi = lines.findIndex((l) => /date/i.test(l) && /tonne/i.test(l));
+  if (hi < 0) throw new Error("GLD csv: header not found");
+  const ci = lines[hi].split(",").findIndex((c) => /tonne/i.test(c));
+  const rows = lines.slice(hi + 1).map((l) => l.split(",")).map((c) => [Date.parse(c[0]), parseFloat(c[ci])]).filter((r) => r[0] > 0 && r[1] > 0).sort((a, b) => a[0] - b[0]);
+  if (rows.length < 30) throw new Error("GLD csv: too few rows");
+  const last = rows[rows.length - 1], prev = rows[rows.length - 21];
+  return { t: last[1], chg20: last[1] - prev[1], time: last[0], date: new Date(last[0]).toISOString().slice(0, 10) };
+}
 // Stooq CSV (Date,Open,High,Low,Close): second free spot source
 async function stooq(sym, i, keep) {
   const rows = (await t(`https://stooq.com/q/d/l/?s=${sym}&i=${i}`)).trim().split("\n").slice(1).map((l) => l.split(",")).filter((c) => c.length >= 5 && +c[4] > 0).slice(-keep).map((c) => [Date.parse(c[0]), +c[4], +c[2], +c[3]]);
   if (rows.length < 5) throw new Error("stooq: no rows");
-  return { price: rows[rows.length - 1][1], closes: rows.map((r) => r[1]), highs: rows.map((r) => r[2]), lows: rows.map((r) => r[3]), rows };
+  return { price: rows[rows.length - 1][1], time: rows[rows.length - 1][0], closes: rows.map((r) => r[1]), highs: rows.map((r) => r[2]), lows: rows.map((r) => r[3]), rows };
 }
 const safe = (p) => p.catch(() => null);
 const sma = (a, n) => a.slice(-n).reduce((s, x) => s + x, 0) / Math.min(n, a.length);
 const pc = (a, n) => (a[a.length - 1] / a[a.length - 1 - n] - 1) * 100;
+const fmtN = (x) => Number(x).toLocaleString("en-US", { maximumFractionDigits: 1 });
 const sg = (x, d = 1) => (x >= 0 ? "+" : "") + x.toFixed(d);
 const tr = (d, e = 0) => (d > e ? "UP" : d < -e ? "DOWN" : "FLAT");
 const cl = (x) => Math.max(-2, Math.min(2, Math.round(x)));
@@ -30,7 +44,7 @@ async function yq(sym, range = "1y", interval = "1d") {
   if (!ch || !ch.result || !ch.result[0]) throw new Error((ch && ch.error && (ch.error.description || ch.error.code)) || "no data");
   const r = ch.result[0];
   const q = r.indicators.quote[0], rows = r.timestamp.map((x, i) => [x * 1000, q.close[i], (q.high || [])[i], (q.low || [])[i]]).filter((x) => x[1] != null);
-  return { price: r.meta.regularMarketPrice, closes: rows.map((x) => x[1]), highs: rows.map((x) => x[2] ?? x[1]), lows: rows.map((x) => x[3] ?? x[1]), rows };
+  return { price: r.meta.regularMarketPrice, time: (r.meta.regularMarketTime || 0) * 1000, closes: rows.map((x) => x[1]), highs: rows.map((x) => x[2] ?? x[1]), lows: rows.map((x) => x[3] ?? x[1]), rows };
 }
 function rsi(a, n = 14) {
   let g = 0, l = 0;
@@ -46,7 +60,8 @@ async function cot(code) {
   const d = await j(encodeURI("https://publicreporting.cftc.gov/resource/72hh-3qpy.json?cftc_contract_market_code=" + code + "&$order=report_date_as_yyyy_mm_dd DESC&$limit=156"));
   const net = d.map((x) => +x.m_money_positions_long_all - +x.m_money_positions_short_all);
   const lo = Math.min(...net), hi = Math.max(...net);
-  return { date: d[0].report_date_as_yyyy_mm_dd.slice(0, 10), net: net[0], prev: net[1], peak: hi, pct: ((net[0] - lo) / (hi - lo)) * 100 };
+  const sn = d.map((x) => +x.nonrept_positions_long_all - +x.nonrept_positions_short_all).filter(Number.isFinite), sl = Math.min(...sn), sh = Math.max(...sn);
+  return { date: d[0].report_date_as_yyyy_mm_dd.slice(0, 10), net: net[0], prev: net[1], peak: hi, pct: ((net[0] - lo) / (hi - lo)) * 100, small: sn.length > 20 && sh > sl ? { net: sn[0], prev: sn[1], pct: ((sn[0] - sl) / (sh - sl)) * 100 } : null };
 }
 const dov = /(rate cuts?|cuts?|eas(e|ing)|dovish|lower rates|downside risks|labor market (weak|soft|cool))/i;
 const hawk = /(hike|hawkish|no rush|patien|higher for longer|sticky|inflation (risk|pressure)|hold|restrictive|premature)/i;
@@ -85,11 +100,11 @@ function fomcNext() {
 
 module.exports = async (req, res) => {
   const isSi = (req.query && req.query.m) === "silver", nm = isSi ? "Silver" : "Gold", SP = isSi ? "XAGUSD=X" : "XAUUSD=X", FT = isSi ? "SI=F" : "GC=F"; // spot symbol, futures fallback
-  const diag = [], sf = (n, p) => p.then((v) => { diag.push({ s: n, ok: true, price: v.price }); return v; }).catch((e) => { diag.push({ s: n, ok: false, err: String((e && e.message) || e).slice(0, 90) }); return null; }); // ?m=gold|silver
-  const [sd, sw, sm, fd, dxy, inr, inrM, vix, cotD, tips, tU, tL, eff, pce, unr, pay, hy, dgs2, dgs10, be10, nws, relC, relN, og, etf, spx, ...spk] = await Promise.all([
+  const diag = [], sf = (n, p) => p.then((v) => { diag.push({ s: n, ok: true, price: v.price ?? v.t, age: v.time ? Math.round((Date.now() - v.time) / 1000) : null }); return v; }).catch((e) => { diag.push({ s: n, ok: false, err: String((e && e.message) || e).slice(0, 90) }); return null; }); // ?m=gold|silver
+  const [sd, sw, sm, fd, dxy, inr, inrM, vix, cotD, tips, tU, tL, eff, pce, unr, pay, hy, dgs2, dgs10, be10, nws, relC, relN, og, etf, spx, gld, ...spk] = await Promise.all([
     sf("Yahoo " + SP, yq(SP)), safe(yq(SP, "2y", "1wk")), safe(yq(SP, "10y", "1mo")), sf("Yahoo " + FT, yq(FT)), safe(yq("DX-Y.NYB")), safe(yq("INR=X")), safe(yq("INR=X", "2y", "1mo")), safe(yq("^VIX")),
     safe(cot(isSi ? "084691" : "088691")), safe(fred("DFII10", 25)), safe(fred("DFEDTARU", 130)), safe(fred("DFEDTARL", 2)), safe(fred("DFF", 2)),
-    safe(fred("PCEPILFE", 14)), safe(fred("UNRATE", 3)), safe(fred("PAYEMS", 3)), safe(fred("BAMLH0A0HYM2", 25)), safe(fred("DGS2", 3)), safe(fred("DGS10", 3)), safe(fred("T10YIE", 3)), safe(headlines(nm.toLowerCase())), safe(relDates(10)), safe(relDates(50)), safe(yq(isSi ? "XAUUSD=X" : "XAGUSD=X")), safe(yq(isSi ? "SILVERBEES.NS" : "GOLDBEES.NS", "1mo")), safe(yq("^GSPC")),
+    safe(fred("PCEPILFE", 14)), safe(fred("UNRATE", 3)), safe(fred("PAYEMS", 3)), safe(fred("BAMLH0A0HYM2", 25)), safe(fred("DGS2", 3)), safe(fred("DGS10", 3)), safe(fred("T10YIE", 3)), safe(headlines(nm.toLowerCase())), safe(relDates(10)), safe(relDates(50)), safe(yq(isSi ? "XAUUSD=X" : "XAGUSD=X")), safe(yq(isSi ? "SILVERBEES.NS" : "GOLDBEES.NS", "1mo")), safe(yq("^GSPC")), isSi ? null : sf("SPDR GLD holdings", gldFlow()),
     ...[["powell", "Jerome Powell"], ["waller", "Christopher Waller"], ["williams", "John Williams"], ["bowman", "Michelle Bowman"], ["goolsbee", "Austan Goolsbee"]].map(([i, n]) => safe(speaker(i, n))),
   ]);
   // Use the spot price (what ICE/LBMA quote). Chain: Yahoo spot -> Stooq spot -> COMEX futures (+ live spot price from gold-api).
@@ -101,9 +116,13 @@ module.exports = async (req, res) => {
     if (d2 && near(d2)) { gd = d2; gw = w2; gm = m2; src = "Spot (Stooq " + st + ")"; }
     else if (fd) {
       gd = fd; gw = await safe(yq(FT, "2y", "1wk")); gm = await safe(yq(FT, "10y", "1mo")); src = "COMEX futures (spot feeds unavailable)";
-      const lp = await sf("gold-api " + (isSi ? "XAG" : "XAU"), j("https://api.gold-api.com/price/" + (isSi ? "XAG" : "XAU")).then((x) => { if (!(x && +x.price > 0)) throw new Error("no price"); return { price: +x.price }; }));
+      const lp = await sf("gold-api " + (isSi ? "XAG" : "XAU"), j("https://api.gold-api.com/price/" + (isSi ? "XAG" : "XAU")).then((x) => { if (!(x && +x.price > 0)) throw new Error("no price"); return { price: +x.price, time: x.updatedAt ? Date.parse(x.updatedAt) : Date.now() }; }));
       if (lp && near(lp)) { gd = Object.assign({}, fd, { price: lp.price }); src = "Spot price (gold-api.com) on COMEX history"; }
     }
+  }
+  if (gd && process.env.TWELVE_DATA_KEY) {  // optional: real-time spot price from Twelve Data, history stays as chosen above
+    const td = await sf("Twelve Data " + (isSi ? "XAG" : "XAU"), j(`https://api.twelvedata.com/price?symbol=${isSi ? "XAG" : "XAU"}/USD&apikey=${process.env.TWELVE_DATA_KEY}`).then((x) => { if (!(+x.price > 0)) throw new Error(x.message || "no price"); return { price: +x.price, time: Date.now() }; }));
+    if (td && near(td)) { gd = Object.assign({}, gd, { price: td.price, time: td.time }); src = "Spot (Twelve Data real-time)"; }
   }
   if (!gd) return res.status(502).json({ error: nm + " feed unavailable" });
   const g = gd.closes, ind = [], add = (o) => ind.push(o);
@@ -143,14 +162,16 @@ module.exports = async (req, res) => {
   { const m5 = sma(g, 50), d50 = (gd.price / m5 - 1) * 100; add({ id: "dist_50dma", pillar: "TECHNICAL", name: "Price vs 50-Day Average", reading: `${sg(d50)}% ${d50 < 0 ? "Below" : "Above"}`, benchmark: `50DMA: ${m5.toFixed(isSi ? 2 : 0)}`, trend: tr(pc(g, 10), 1), score: d50 < -6 ? 1 : d50 > 6 ? -1 : 0, logic: "Mean-reversion read: stretched below the 50-day average favours buying dips; stretched above means chasing." }); }
   if (og) { const ra = isSi ? og.price / gd.price : gd.price / og.price, hiR = ra > 85, loR = ra < 70; add({ id: "gsr", pillar: "TECHNICAL", name: "Gold/Silver Ratio", reading: ra.toFixed(1), benchmark: "~80 long-run mid", trend: tr(ra - 80, 3), score: isSi ? (hiR ? 1 : loR ? -1 : 0) : (hiR ? -1 : loR ? 1 : 0), logic: `Ratio ${ra.toFixed(1)}: ${hiR ? "silver is cheap relative to gold" : loR ? "silver is rich relative to gold" : "within the normal range"}.` }); }
   if (isSi && spx) { const c = pc(spx.closes, 20); add({ id: "spx_risk", pillar: "US_MACRO", name: "S&P 500 20d (industrial demand)", reading: sg(c, 2) + "%", benchmark: "0% flat", trend: tr(c, 1), score: cl(c / 4), logic: "Silver is part industrial metal: rising equities support demand, falling equities weigh on it." }); }
+  if (gld) add({ id: "global_etf", name: "GLD Holdings: 20-Day Flow (SPDR archive)", reading: `${sg(gld.chg20)}t (GLD ${fmtN(gld.t)}t)`, benchmark: "±15t over 20 days = strong", trend: tr(gld.chg20, 2), score: gld.chg20 > 15 ? 2 : gld.chg20 > 5 ? 1 : gld.chg20 < -15 ? -2 : gld.chg20 < -5 ? -1 : 0, logic: `GLD tonnes held changed ${sg(gld.chg20)}t over 20 trading days (to ${gld.date}). GLDM, IAU and non-US funds are not included.` });
+  if (cotD && cotD.small) add({ id: "retail_contrarian", name: "Small-Trader Positioning (CFTC, contrarian)", reading: `${cotD.small.pct.toFixed(0)}th pctile (net ${sg(cotD.small.net, 0)})`, benchmark: ">85 crowded long, <15 washed out", trend: tr(cotD.small.net - cotD.small.prev), score: cotD.small.pct > 85 ? -2 : cotD.small.pct > 70 ? -1 : cotD.small.pct < 15 ? 2 : cotD.small.pct < 30 ? 1 : 0, logic: "Non-reportable (small) futures traders, 3-year percentile. Contrarian: a crowded long is a warning, washed-out positioning is supportive." });
   if (dgs2 && eff) { const sp = (dgs2[0] - eff[0]) * 100;
     add({ id: "fomc_cut_prob", name: "Market-Implied Fed Path (2Y yield vs Fed Funds)", reading: `${sg(sp, 0)} bps (2Y ${dgs2[0].toFixed(2)}%)`, benchmark: `Fed Funds ${eff[0].toFixed(2)}%`, trend: tr(sp, 10), score: sp > 25 ? -2 : sp > 10 ? -1 : sp < -25 ? 2 : sp < -10 ? 1 : 0, logic: sp > 10 ? "2Y yield sits above the policy rate: markets are pricing further hikes, a headwind for gold." : sp < -10 ? "2Y yield below the policy rate: markets are pricing cuts, a tailwind for gold." : "2Y yield near the policy rate: no strong move priced." }); }
   if (nws && nws.n) add({ id: "news_tone", pillar: "FED_SPEAK", name: "Gold & Fed Headline Tone (48h)", reading: `${sg(nws.avg, 2)} (${nws.n} headlines)`, benchmark: "0.00 neutral", trend: tr(nws.avg, 0.1), score: nws.avg > 0.4 ? 2 : nws.avg > 0.15 ? 1 : nws.avg < -0.4 ? -2 : nws.avg < -0.15 ? -1 : 0, logic: "Keyword tone of the latest gold/Fed headlines. Latest: " + nws.top.join(" | ") });
 
   const mon = gm ? gm.rows.slice(-11) : [], im = inrM ? inrM.rows.slice(-11) : [];
   const monthly = mon.map((r, i) => { const d = new Date(r[0]); return { l: d.toLocaleString("en", { month: "short" }) + " ’" + String(d.getFullYear()).slice(2), xau: r[1], inr: im[i] ? im[i][1] : inr?.price }; });
-  res.setHeader("Cache-Control", "s-maxage=60, stale-while-revalidate=120");
-  res.json({ ts: Date.now(), m: isSi ? "silver" : "gold", src, diag, fut: fd ? fd.price : null, ath, athDate, atrW, rsi14: rsi(g), m50: sma(g, 50), gsr: og ? (isSi ? og.price / gd.price : gd.price / og.price) : null, etf: etf ? { price: etf.price, chg: pc(etf.closes, 1) } : null, cot: cotD, xau: gd.price, xauHi: hi52, xauLo: lo52, dd, usdinr: inr?.price, inrLo: inr ? Math.min(...inr.closes.slice(-30)) : null, inrHi: inr ? Math.max(...inr.closes.slice(-30)) : null,
+  res.setHeader("Cache-Control", "s-maxage=15");
+  res.json({ ts: Date.now(), m: isSi ? "silver" : "gold", src, diag, priceTime: gd.time || null, fut: fd ? fd.price : null, ath, athDate, atrW, rsi14: rsi(g), m50: sma(g, 50), gsr: og ? (isSi ? og.price / gd.price : gd.price / og.price) : null, etf: etf ? { price: etf.price, chg: pc(etf.closes, 1) } : null, cot: cotD, xau: gd.price, xauHi: hi52, xauLo: lo52, dd, usdinr: inr?.price, inrLo: inr ? Math.min(...inr.closes.slice(-30)) : null, inrHi: inr ? Math.max(...inr.closes.slice(-30)) : null,
     tips: tips?.[0], dxy: dxy?.price, dxySma: dxy ? sma(dxy.closes, 200) : null, tgt: tU && tL ? `${tL[0].toFixed(2)}%–${tU[0].toFixed(2)}%` : null, effr: eff?.[0],
     ind, speakers: spk.filter(Boolean), monthly, events: { fomc: fomcNext(), cpi: relC, nfp: relN }, fred: !!process.env.FRED_API_KEY });
 };
