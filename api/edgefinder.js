@@ -120,10 +120,13 @@ module.exports = async (req, res) => {
       if (lp && near(lp)) { gd = Object.assign({}, fd, { price: lp.price }); src = "Spot price (gold-api.com) on COMEX history"; }
     }
   }
-  if (gd && process.env.TWELVE_DATA_KEY) {  // optional: real-time spot price from Twelve Data, history stays as chosen above
+  if (gd && process.env.TWELVE_DATA_KEY && req.query && req.query.live === "1") {  // optional: real-time spot price from Twelve Data, history stays as chosen above
     const td = await sf("Twelve Data " + (isSi ? "XAG" : "XAU"), j(`https://api.twelvedata.com/price?symbol=${isSi ? "XAG" : "XAU"}/USD&apikey=${process.env.TWELVE_DATA_KEY}`).then((x) => { if (!(+x.price > 0)) throw new Error(x.message || "no price"); return { price: +x.price, time: Date.now() }; }));
     if (td && near(td)) { gd = Object.assign({}, gd, { price: td.price, time: td.time }); src = "Spot (Twelve Data real-time)"; }
   }
+  let oth = og;  // other metal's price, for the gold/silver ratio
+  if (!oth) oth = await sf("Stooq " + (isSi ? "xauusd" : "xagusd"), stooq(isSi ? "xauusd" : "xagusd", "d", 5));
+  if (!oth) oth = await sf("Yahoo " + (isSi ? "GC=F" : "SI=F"), yq(isSi ? "GC=F" : "SI=F"));
   if (!gd) return res.status(502).json({ error: nm + " feed unavailable" });
   const g = gd.closes, ind = [], add = (o) => ind.push(o);
   const hi52 = Math.max(...gd.highs), lo52 = Math.min(...gd.lows), m200 = sma(g, 200), dist = (gd.price / m200 - 1) * 100;
@@ -160,7 +163,7 @@ module.exports = async (req, res) => {
 
   { const r = rsi(g); add({ id: "daily_rsi", pillar: "TECHNICAL", name: "Daily RSI (14)", reading: r.toFixed(1), benchmark: "30 oversold, 70 overbought", trend: tr(g.at(-1) - g.at(-6)), score: r < 30 ? 2 : r < 40 ? 1 : r > 75 ? -2 : r > 65 ? -1 : 0, logic: `Daily RSI ${r.toFixed(1)}: ${r < 40 ? "oversold-leaning, short-term bounce odds improve" : r > 65 ? "overbought-leaning, chasing is risky" : "neutral"}.` }); }
   { const m5 = sma(g, 50), d50 = (gd.price / m5 - 1) * 100; add({ id: "dist_50dma", pillar: "TECHNICAL", name: "Price vs 50-Day Average", reading: `${sg(d50)}% ${d50 < 0 ? "Below" : "Above"}`, benchmark: `50DMA: ${m5.toFixed(isSi ? 2 : 0)}`, trend: tr(pc(g, 10), 1), score: d50 < -6 ? 1 : d50 > 6 ? -1 : 0, logic: "Mean-reversion read: stretched below the 50-day average favours buying dips; stretched above means chasing." }); }
-  if (og) { const ra = isSi ? og.price / gd.price : gd.price / og.price, hiR = ra > 85, loR = ra < 70; add({ id: "gsr", pillar: "TECHNICAL", name: "Gold/Silver Ratio", reading: ra.toFixed(1), benchmark: "~80 long-run mid", trend: tr(ra - 80, 3), score: isSi ? (hiR ? 1 : loR ? -1 : 0) : (hiR ? -1 : loR ? 1 : 0), logic: `Ratio ${ra.toFixed(1)}: ${hiR ? "silver is cheap relative to gold" : loR ? "silver is rich relative to gold" : "within the normal range"}.` }); }
+  if (oth) { const ra = isSi ? oth.price / gd.price : gd.price / oth.price, hiR = ra > 85, loR = ra < 70; add({ id: "gsr", pillar: "TECHNICAL", name: "Gold/Silver Ratio", reading: ra.toFixed(1), benchmark: "~80 long-run mid", trend: tr(ra - 80, 3), score: isSi ? (hiR ? 1 : loR ? -1 : 0) : (hiR ? -1 : loR ? 1 : 0), logic: `Ratio ${ra.toFixed(1)}: ${hiR ? "silver is cheap relative to gold" : loR ? "silver is rich relative to gold" : "within the normal range"}.` }); }
   if (isSi && spx) { const c = pc(spx.closes, 20); add({ id: "spx_risk", pillar: "US_MACRO", name: "S&P 500 20d (industrial demand)", reading: sg(c, 2) + "%", benchmark: "0% flat", trend: tr(c, 1), score: cl(c / 4), logic: "Silver is part industrial metal: rising equities support demand, falling equities weigh on it." }); }
   if (gld) add({ id: "global_etf", name: "GLD Holdings: 20-Day Flow (SPDR archive)", reading: `${sg(gld.chg20)}t (GLD ${fmtN(gld.t)}t)`, benchmark: "±15t over 20 days = strong", trend: tr(gld.chg20, 2), score: gld.chg20 > 15 ? 2 : gld.chg20 > 5 ? 1 : gld.chg20 < -15 ? -2 : gld.chg20 < -5 ? -1 : 0, logic: `GLD tonnes held changed ${sg(gld.chg20)}t over 20 trading days (to ${gld.date}). GLDM, IAU and non-US funds are not included.` });
   if (cotD && cotD.small) add({ id: "retail_contrarian", name: "Small-Trader Positioning (CFTC, contrarian)", reading: `${cotD.small.pct.toFixed(0)}th pctile (net ${sg(cotD.small.net, 0)})`, benchmark: ">85 crowded long, <15 washed out", trend: tr(cotD.small.net - cotD.small.prev), score: cotD.small.pct > 85 ? -2 : cotD.small.pct > 70 ? -1 : cotD.small.pct < 15 ? 2 : cotD.small.pct < 30 ? 1 : 0, logic: "Non-reportable (small) futures traders, 3-year percentile. Contrarian: a crowded long is a warning, washed-out positioning is supportive." });
@@ -171,7 +174,7 @@ module.exports = async (req, res) => {
   const mon = gm ? gm.rows.slice(-11) : [], im = inrM ? inrM.rows.slice(-11) : [];
   const monthly = mon.map((r, i) => { const d = new Date(r[0]); return { l: d.toLocaleString("en", { month: "short" }) + " ’" + String(d.getFullYear()).slice(2), xau: r[1], inr: im[i] ? im[i][1] : inr?.price }; });
   res.setHeader("Cache-Control", "s-maxage=15");
-  res.json({ ts: Date.now(), m: isSi ? "silver" : "gold", src, diag, priceTime: gd.time || null, fut: fd ? fd.price : null, ath, athDate, atrW, rsi14: rsi(g), m50: sma(g, 50), gsr: og ? (isSi ? og.price / gd.price : gd.price / og.price) : null, etf: etf ? { price: etf.price, chg: pc(etf.closes, 1) } : null, cot: cotD, xau: gd.price, xauHi: hi52, xauLo: lo52, dd, usdinr: inr?.price, inrLo: inr ? Math.min(...inr.closes.slice(-30)) : null, inrHi: inr ? Math.max(...inr.closes.slice(-30)) : null,
+  res.json({ ts: Date.now(), m: isSi ? "silver" : "gold", src, diag, priceTime: gd.time || null, fut: fd ? fd.price : null, ath, athDate, atrW, rsi14: rsi(g), m50: sma(g, 50), gsr: oth ? (isSi ? oth.price / gd.price : gd.price / oth.price) : null, etf: etf ? { price: etf.price, chg: pc(etf.closes, 1) } : null, cot: cotD, xau: gd.price, xauHi: hi52, xauLo: lo52, dd, usdinr: inr?.price, inrLo: inr ? Math.min(...inr.closes.slice(-30)) : null, inrHi: inr ? Math.max(...inr.closes.slice(-30)) : null,
     tips: tips?.[0], dxy: dxy?.price, dxySma: dxy ? sma(dxy.closes, 200) : null, tgt: tU && tL ? `${tL[0].toFixed(2)}%–${tU[0].toFixed(2)}%` : null, effr: eff?.[0],
     ind, speakers: spk.filter(Boolean), monthly, events: { fomc: fomcNext(), cpi: relC, nfp: relN }, fred: !!process.env.FRED_API_KEY });
 };
