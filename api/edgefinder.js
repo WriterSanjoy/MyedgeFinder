@@ -1,7 +1,23 @@
 // GET /api/edgefinder: live indicator values for the terminal (Yahoo, FRED, CFTC, Google News RSS)
 const UA = { headers: { "User-Agent": "Mozilla/5.0" } };
-const j = async (u) => (await fetch(u, UA)).json();
-const t = async (u) => (await fetch(u, UA)).text();
+const C = new Map();
+const memo = (k, ttl, fn) => { const h = C.get(k); if (h && Date.now() - h.t < ttl) return h.p; const p = fn(); C.set(k, { t: Date.now(), p }); p.catch(() => C.delete(k)); return p; };
+const get = async (u) => {
+  for (let i = 0; i < 3; i++) {
+    const r = await fetch(u, UA), tx = await r.text();
+    if (r.ok) return tx;
+    if (i === 2 || ![429, 500, 502, 503].includes(r.status)) throw new Error("HTTP " + r.status + " " + tx.slice(0, 50));
+    await new Promise((z) => setTimeout(z, 400 * (i + 1)));
+  }
+};
+const t = (u) => memo(u, 45000, () => get(u));
+const j = async (u) => { const tx = await t(u); try { return JSON.parse(tx); } catch (e) { throw new Error("bad JSON: " + tx.slice(0, 60)); } };
+// Stooq CSV (Date,Open,High,Low,Close): second free spot source
+async function stooq(sym, i, keep) {
+  const rows = (await t(`https://stooq.com/q/d/l/?s=${sym}&i=${i}`)).trim().split("\n").slice(1).map((l) => l.split(",")).filter((c) => c.length >= 5 && +c[4] > 0).slice(-keep).map((c) => [Date.parse(c[0]), +c[4], +c[2], +c[3]]);
+  if (rows.length < 5) throw new Error("stooq: no rows");
+  return { price: rows[rows.length - 1][1], closes: rows.map((r) => r[1]), highs: rows.map((r) => r[2]), lows: rows.map((r) => r[3]), rows };
+}
 const safe = (p) => p.catch(() => null);
 const sma = (a, n) => a.slice(-n).reduce((s, x) => s + x, 0) / Math.min(n, a.length);
 const pc = (a, n) => (a[a.length - 1] / a[a.length - 1 - n] - 1) * 100;
@@ -10,7 +26,9 @@ const tr = (d, e = 0) => (d > e ? "UP" : d < -e ? "DOWN" : "FLAT");
 const cl = (x) => Math.max(-2, Math.min(2, Math.round(x)));
 
 async function yq(sym, range = "1y", interval = "1d") {
-  const r = (await j(`https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(sym)}?range=${range}&interval=${interval}`)).chart.result[0];
+  const ch = (await j(`https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(sym)}?range=${range}&interval=${interval}`)).chart;
+  if (!ch || !ch.result || !ch.result[0]) throw new Error((ch && ch.error && (ch.error.description || ch.error.code)) || "no data");
+  const r = ch.result[0];
   const q = r.indicators.quote[0], rows = r.timestamp.map((x, i) => [x * 1000, q.close[i], (q.high || [])[i], (q.low || [])[i]]).filter((x) => x[1] != null);
   return { price: r.meta.regularMarketPrice, closes: rows.map((x) => x[1]), highs: rows.map((x) => x[2] ?? x[1]), lows: rows.map((x) => x[3] ?? x[1]), rows };
 }
@@ -66,18 +84,27 @@ function fomcNext() {
 }
 
 module.exports = async (req, res) => {
-  const isSi = (req.query && req.query.m) === "silver", nm = isSi ? "Silver" : "Gold", SP = isSi ? "XAGUSD=X" : "XAUUSD=X", FT = isSi ? "SI=F" : "GC=F"; // spot symbol, futures fallback // ?m=gold|silver
+  const isSi = (req.query && req.query.m) === "silver", nm = isSi ? "Silver" : "Gold", SP = isSi ? "XAGUSD=X" : "XAUUSD=X", FT = isSi ? "SI=F" : "GC=F"; // spot symbol, futures fallback
+  const diag = [], sf = (n, p) => p.then((v) => { diag.push({ s: n, ok: true, price: v.price }); return v; }).catch((e) => { diag.push({ s: n, ok: false, err: String((e && e.message) || e).slice(0, 90) }); return null; }); // ?m=gold|silver
   const [sd, sw, sm, fd, dxy, inr, inrM, vix, cotD, tips, tU, tL, eff, pce, unr, pay, hy, dgs2, dgs10, be10, nws, relC, relN, og, etf, spx, ...spk] = await Promise.all([
-    safe(yq(SP)), safe(yq(SP, "2y", "1wk")), safe(yq(SP, "10y", "1mo")), safe(yq(FT)), safe(yq("DX-Y.NYB")), safe(yq("INR=X")), safe(yq("INR=X", "2y", "1mo")), safe(yq("^VIX")),
+    sf("Yahoo " + SP, yq(SP)), safe(yq(SP, "2y", "1wk")), safe(yq(SP, "10y", "1mo")), sf("Yahoo " + FT, yq(FT)), safe(yq("DX-Y.NYB")), safe(yq("INR=X")), safe(yq("INR=X", "2y", "1mo")), safe(yq("^VIX")),
     safe(cot(isSi ? "084691" : "088691")), safe(fred("DFII10", 25)), safe(fred("DFEDTARU", 130)), safe(fred("DFEDTARL", 2)), safe(fred("DFF", 2)),
     safe(fred("PCEPILFE", 14)), safe(fred("UNRATE", 3)), safe(fred("PAYEMS", 3)), safe(fred("BAMLH0A0HYM2", 25)), safe(fred("DGS2", 3)), safe(fred("DGS10", 3)), safe(fred("T10YIE", 3)), safe(headlines(nm.toLowerCase())), safe(relDates(10)), safe(relDates(50)), safe(yq(isSi ? "XAUUSD=X" : "XAGUSD=X")), safe(yq(isSi ? "SILVERBEES.NS" : "GOLDBEES.NS", "1mo")), safe(yq("^GSPC")),
     ...[["powell", "Jerome Powell"], ["waller", "Christopher Waller"], ["williams", "John Williams"], ["bowman", "Michelle Bowman"], ["goolsbee", "Austan Goolsbee"]].map(([i, n]) => safe(speaker(i, n))),
   ]);
-  // Use the spot price (what ICE/LBMA quote). Fall back to COMEX futures only if spot is missing or looks wrong.
-  const okSpot = !!sd && (!fd || Math.abs(sd.price / fd.price - 1) < 0.03);
-  let gd = okSpot ? sd : fd, gw = okSpot ? sw : null, gm = okSpot ? sm : null;
-  if (!okSpot && fd) { gw = await safe(yq(FT, "2y", "1wk")); gm = await safe(yq(FT, "10y", "1mo")); }
-  const src = okSpot ? "Spot (Yahoo " + SP + ")" : "COMEX futures (spot feed unavailable)";
+  // Use the spot price (what ICE/LBMA quote). Chain: Yahoo spot -> Stooq spot -> COMEX futures (+ live spot price from gold-api).
+  const near = (x) => !fd || Math.abs(x.price / fd.price - 1) < 0.03;
+  let gd, gw, gm, src;
+  if (sd && near(sd)) { gd = sd; gw = sw; gm = sm; src = "Spot (Yahoo " + SP + ")"; }
+  else {
+    const st = isSi ? "xagusd" : "xauusd", [d2, w2, m2] = await Promise.all([sf("Stooq " + st, stooq(st, "d", 400)), safe(stooq(st, "w", 110)), safe(stooq(st, "m", 125))]);
+    if (d2 && near(d2)) { gd = d2; gw = w2; gm = m2; src = "Spot (Stooq " + st + ")"; }
+    else if (fd) {
+      gd = fd; gw = await safe(yq(FT, "2y", "1wk")); gm = await safe(yq(FT, "10y", "1mo")); src = "COMEX futures (spot feeds unavailable)";
+      const lp = await sf("gold-api " + (isSi ? "XAG" : "XAU"), j("https://api.gold-api.com/price/" + (isSi ? "XAG" : "XAU")).then((x) => { if (!(x && +x.price > 0)) throw new Error("no price"); return { price: +x.price }; }));
+      if (lp && near(lp)) { gd = Object.assign({}, fd, { price: lp.price }); src = "Spot price (gold-api.com) on COMEX history"; }
+    }
+  }
   if (!gd) return res.status(502).json({ error: nm + " feed unavailable" });
   const g = gd.closes, ind = [], add = (o) => ind.push(o);
   const hi52 = Math.max(...gd.highs), lo52 = Math.min(...gd.lows), m200 = sma(g, 200), dist = (gd.price / m200 - 1) * 100;
@@ -123,7 +150,7 @@ module.exports = async (req, res) => {
   const mon = gm ? gm.rows.slice(-11) : [], im = inrM ? inrM.rows.slice(-11) : [];
   const monthly = mon.map((r, i) => { const d = new Date(r[0]); return { l: d.toLocaleString("en", { month: "short" }) + " ’" + String(d.getFullYear()).slice(2), xau: r[1], inr: im[i] ? im[i][1] : inr?.price }; });
   res.setHeader("Cache-Control", "s-maxage=60, stale-while-revalidate=120");
-  res.json({ ts: Date.now(), m: isSi ? "silver" : "gold", src, fut: fd ? fd.price : null, ath, athDate, atrW, rsi14: rsi(g), m50: sma(g, 50), gsr: og ? (isSi ? og.price / gd.price : gd.price / og.price) : null, etf: etf ? { price: etf.price, chg: pc(etf.closes, 1) } : null, cot: cotD, xau: gd.price, xauHi: hi52, xauLo: lo52, dd, usdinr: inr?.price, inrLo: inr ? Math.min(...inr.closes.slice(-30)) : null, inrHi: inr ? Math.max(...inr.closes.slice(-30)) : null,
+  res.json({ ts: Date.now(), m: isSi ? "silver" : "gold", src, diag, fut: fd ? fd.price : null, ath, athDate, atrW, rsi14: rsi(g), m50: sma(g, 50), gsr: og ? (isSi ? og.price / gd.price : gd.price / og.price) : null, etf: etf ? { price: etf.price, chg: pc(etf.closes, 1) } : null, cot: cotD, xau: gd.price, xauHi: hi52, xauLo: lo52, dd, usdinr: inr?.price, inrLo: inr ? Math.min(...inr.closes.slice(-30)) : null, inrHi: inr ? Math.max(...inr.closes.slice(-30)) : null,
     tips: tips?.[0], dxy: dxy?.price, dxySma: dxy ? sma(dxy.closes, 200) : null, tgt: tU && tL ? `${tL[0].toFixed(2)}%–${tU[0].toFixed(2)}%` : null, effr: eff?.[0],
     ind, speakers: spk.filter(Boolean), monthly, events: { fomc: fomcNext(), cpi: relC, nfp: relN }, fred: !!process.env.FRED_API_KEY });
 };
