@@ -45,7 +45,14 @@ async function fred(id) {
   return d.observations.filter((o) => o.value !== ".").map((o) => +o.value);
 }
 
+function authOk(req) {
+  const pw = process.env.ACCESS_PASSWORD; if (!pw) return true;
+  const k = String((req.headers && req.headers["x-access-key"]) || ""); if (k.length !== pw.length) return false;
+  let d = 0; for (let i = 0; i < k.length; i++) d |= k.charCodeAt(i) ^ pw.charCodeAt(i);
+  return d === 0;
+}
 module.exports = async (req, res) => {
+  if (!authOk(req)) { res.setHeader("Cache-Control", "no-store"); return res.status(401).json({ error: "auth" }); }
   const isSi = req.query.m === "silver", safe = (p) => p.catch(() => null);
   const [gc, dxy, y10, inr, vix, si, spx, etf, goldM, cotD, nws, tips] = await Promise.all([
     safe(yq("GC=F")), safe(yq("DX-Y.NYB")), safe(yq("^TNX")), safe(yq("INR=X")), safe(yq("^VIX")),
