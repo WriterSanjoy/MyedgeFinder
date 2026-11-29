@@ -11,7 +11,10 @@ const get = async (u) => {
   }
 };
 // prices refresh fast (15 s); weekly/monthly series 5 min; FRED, CFTC, news 10 min
-const ttlFor = (u) => (/range=1y&interval=1d/.test(u) || /stooq|gold-api|twelvedata/.test(u) ? 15000 : /yahoo/.test(u) ? 300000 : 600000);
+const ttlFor = (u) => (/twelvedata/.test(u) ? 60000 : /range=1y&interval=1d/.test(u) || /stooq|gold-api/.test(u) ? 15000 : /yahoo/.test(u) ? 300000 : 600000);
+// Twelve Data free plan = 800 calls/day: cached 60 s and capped per day (TD_DAILY_LIMIT, default 700); over the cap the free sources take over
+let tdDay = "", tdCount = 0;
+const tdAllowed = () => { const d = new Date().toISOString().slice(0, 10); if (d !== tdDay) { tdDay = d; tdCount = 0; } return ++tdCount <= (+process.env.TD_DAILY_LIMIT || 700); };
 const t = (u) => memo(u, ttlFor(u), () => get(u));
 const j = async (u) => { const tx = await t(u); try { return JSON.parse(tx); } catch (e) { throw new Error("bad JSON: " + tx.slice(0, 60)); } };
 // SPDR Gold Shares (GLD) daily tonnes in trust, issuer archive. Best effort: if the layout changes it fails loudly in diag.
@@ -121,8 +124,9 @@ module.exports = async (req, res) => {
     }
   }
   if (gd && process.env.TWELVE_DATA_KEY && req.query && req.query.live === "1") {  // optional: real-time spot price from Twelve Data, history stays as chosen above
-    const td = await sf("Twelve Data " + (isSi ? "XAG" : "XAU"), j(`https://api.twelvedata.com/price?symbol=${isSi ? "XAG" : "XAU"}/USD&apikey=${process.env.TWELVE_DATA_KEY}`).then((x) => { if (!(+x.price > 0)) throw new Error(x.message || "no price"); return { price: +x.price, time: Date.now() }; }));
-    if (td && near(td)) { gd = Object.assign({}, gd, { price: td.price, time: td.time }); src = "Spot (Twelve Data real-time)"; }
+    if (!tdAllowed()) diag.push({ s: "Twelve Data " + (isSi ? "XAG" : "XAU"), ok: false, err: "daily budget reached, using free sources" });
+    else { const td = await sf("Twelve Data " + (isSi ? "XAG" : "XAU"), j(`https://api.twelvedata.com/price?symbol=${isSi ? "XAG" : "XAU"}/USD&apikey=${process.env.TWELVE_DATA_KEY}`).then((x) => { if (!(+x.price > 0)) throw new Error(x.message || "no price"); return { price: +x.price, time: Date.now() }; }));
+    if (td && near(td)) { gd = Object.assign({}, gd, { price: td.price, time: td.time }); src = "Spot (Twelve Data real-time)"; } }
   }
   let oth = og;  // other metal's price, for the gold/silver ratio
   if (!oth) oth = await sf("Stooq " + (isSi ? "xauusd" : "xagusd"), stooq(isSi ? "xauusd" : "xagusd", "d", 5));
