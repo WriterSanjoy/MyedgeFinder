@@ -1548,7 +1548,7 @@
   const $ = (id) => document.getElementById(id);
   const ls = { get(k, d) { try { const v = JSON.parse(localStorage.getItem(k)); return v == null ? d : v; } catch (e) { return d; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} } };
   let M = location.hash === '#silver' ? 'silver' : 'gold';
-  const D = { gold: null, silver: null }, ovr = {}, ENTRY = {};
+  const D = { gold: null, silver: null }, ovr = {}, ENTRY = {}, STATS = {};
   let lastSig = '', REFRESH = ls.get('ef_refresh', 120), timer = null, lastOk = 0;
   const unitOf = (mt) => (mt === 'silver' ? 1000 : 10), UNIT = () => (M === 'silver' ? 1000 : 10), NM = () => (M === 'silver' ? 'Silver' : 'Gold');
   const CALC = ls.get('ef_calc', { gold: { basis: 450, spread: 600 }, silver: { basis: 700, spread: 900 } });
@@ -1590,40 +1590,51 @@
     const d = D[mt];
     const inds = JSON.parse(JSON.stringify(ANCHOR_INDICATORS)).filter((i) => !(mt === 'silver' && i.id === 'central_banks'));
     inds.forEach((i) => {
-      if (LIVE_IDS.includes(i.id)) Object.assign(i, { reading: 'n/a', benchmark: 'feed unavailable', trend: 'FLAT', score: 0, logic: 'Live feed unavailable (check FRED_API_KEY and feed errors).' });
+      if (LIVE_IDS.includes(i.id)) Object.assign(i, { reading: 'n/a', benchmark: 'feed unavailable', trend: 'FLAT', score: 0, na: true, logic: 'Live feed unavailable (check FRED_API_KEY and feed errors). Left out of the score.' });
       const def = MAN.find((x) => x.id === i.id); if (!def) return;
       const rec = manRec(def, mt), fl = manFlag(def, mt);
       i.name = (typeof def.label === 'object' ? def.label[mt] : def.label) + ' • manual ' + fl.c;
       i.benchmark = def.bench;
-      if (rec) Object.assign(i, { reading: rec.reading, trend: 'FLAT', score: +rec.score, logic: `Manual input, updated ${rec.updated}. ${fl.t}.` });
+      if (rec) Object.assign(i, { reading: rec.reading, trend: 'FLAT', score: +rec.score, na: fl.bad, logic: fl.bad ? `Manual input, updated ${rec.updated}. ${fl.t}: left out of the score until you refresh it.` : `Manual input, updated ${rec.updated}. ${fl.t}.` });
       else if (def.id === 'india_duty_etf') Object.assign(i, { reading: `${state.duty}% duty (AMFI inflow not set)`, trend: 'FLAT', score: state.duty >= 12 ? 1 : 0, logic: 'Duty lifts the landed-price floor; enter the AMFI inflow to refine.' });
-      else Object.assign(i, { reading: '— not set —', trend: 'FLAT', score: 0, logic: 'Manual input not set: enter it in the Manual inputs panel (scored neutral until then).' });
+      else Object.assign(i, { reading: '— not set —', trend: 'FLAT', score: 0, na: true, logic: 'Manual input not set: left out of the score until you enter it in the Manual inputs panel.' });
     });
     ((d && d.ind) || []).forEach((u0) => {
       const u = Object.assign({}, u0);
       if (mt === 'silver' && u.id !== 'news_tone') ['name', 'logic', 'benchmark', 'reading'].forEach((k) => { if (u[k]) u[k] = svFull(u[k]); });
       const cur = inds.find((i) => i.id === u.id);
-      if (cur) Object.assign(cur, u); else inds.push(Object.assign({ pillar: 'US_MACRO', name: u.id }, u));
+      if (cur) Object.assign(cur, u, { na: false }); else inds.push(Object.assign({ pillar: 'US_MACRO', name: u.id }, u));
     });
     const rt = ls.get('ef_retail', {})[mt];
     if (rt && d && ageD(rt.updated) <= 2) {
       const pg = landedFor(mt) / unitOf(mt), pr = (rt.v / pg - 1) * 100;
       inds.push({ id: 'local_prem', pillar: 'INDIA_FX', name: `City retail rate vs import parity • manual ${ageD(rt.updated) <= 1 ? '🟢' : '🟡'}`, reading: `${sgn(pr, 2)}% (₹${fmt(rt.v)}/g)`, benchmark: 'Discount = better entry price', trend: pr < 0 ? 'DOWN' : 'UP', score: pr < -1.5 ? 2 : pr < -0.5 ? 1 : pr > 3 ? -2 : pr > 1.5 ? -1 : 0, logic: 'Your city board rate (ex-GST, per gram) against landed import parity including duty. A discount means local buyers pay less than import cost.' });
     }
+    inds.forEach((i) => { if (i.na && !/not counted/.test(i.name)) i.name += ' — not counted'; });
     inds.forEach((i) => { if (ovr[i.id] !== undefined) i.score = ovr[i.id]; });
     return inds;
   }
-  function compositeOf(inds) {
-    const avgFed = state.fedSpeakers.reduce((a, s) => a + s.score, 0) / state.fedSpeakers.length;
-    let w = 0;
-    Object.keys(PILLARS).forEach((k) => {
-      const it = inds.filter((i) => i.pillar === k); if (!it.length) return;
-      const sc = it.map((i) => (i.id === 'fed_speak_agg' ? Math.round(avgFed) : i.score));
-      w += (sc.reduce((a, b) => a + b, 0) / sc.length) * PILLARS[k].weight;
-    });
-    const glob = w * 5, boost = (state.usdinr >= 92 ? 2.2 : state.usdinr >= 90 ? 1.2 : 0) + (state.duty >= 15 ? 0.5 : 0);
-    return glob * 0.6 + Math.max(-10, Math.min(10, glob + boost)) * 0.4;
+  function coverage(inds) {
+    const used = inds.filter((i) => !i.na), bull = used.filter((i) => i.score >= 1).length, bear = used.filter((i) => i.score <= -1).length, dir = bull + bear;
+    const cov = inds.length ? used.length / inds.length : 0, agree = dir ? Math.max(bull, bear) / dir : 0;
+    const conf = cov < 0.7 || (dir >= 4 && agree < 0.55) ? 'Low' : cov >= 0.85 && dir >= 4 && agree >= 0.7 ? 'High' : 'Medium';
+    return { n: used.length, total: inds.length, bull, bear, flat: used.length - dir, agree, conf };
   }
+  function scoreInds(inds, spk) {
+    const sp = spk.filter((x) => !x.na), avgFed = sp.length ? sp.reduce((a, x) => a + x.score, 0) / sp.length : 0, fedInd = inds.find((i) => i.id === 'fed_speak_agg');
+    if (fedInd) { fedInd.na = !sp.length; fedInd.score = Math.round(avgFed); fedInd.reading = sp.length ? `${avgFed >= 0 ? '+' : ''}${avgFed.toFixed(2)} (${avgFed > 0.25 ? 'Dovish' : avgFed < -0.25 ? 'Hawkish' : 'Balanced'})` : 'n/a (no recent headlines)'; }
+    const pillarScores = {}; let w = 0, wsum = 0;
+    Object.keys(PILLARS).forEach((k) => {
+      const it = inds.filter((i) => i.pillar === k && !i.na);
+      if (!it.length) { pillarScores[k] = 0; return; }
+      const avg = it.reduce((a, i) => a + i.score, 0) / it.length;
+      pillarScores[k] = Number(avg.toFixed(2)); w += avg * PILLARS[k].weight; wsum += PILLARS[k].weight;
+    });
+    const globalScore = Number(((wsum ? w / wsum : 0) * 5).toFixed(1)), boost = (state.usdinr >= 92 ? 2.2 : state.usdinr >= 90 ? 1.2 : 0) + (state.duty >= 15 ? 0.5 : 0);
+    const indiaScore = Number(Math.min(10, Math.max(-10, globalScore + boost)).toFixed(1));
+    return { pillarScores, globalScore, indiaScore, compositeScore: Number((globalScore * 0.6 + indiaScore * 0.4).toFixed(1)), avgFed, cov: coverage(inds) };
+  }
+  window.calculateEdgeFinderScores = function () { return scoreInds(state.indicators, state.fedSpeakers); };
   const entryOf = (c) => Math.max(0, Math.min(100, Math.round(50 + c * 5)));
   const band = (e) => (e >= 68 ? ['Strong confluence', 'text-emerald-400'] : e >= 56 ? ['Accumulate in tranches', 'text-emerald-300'] : e > 42 ? ['Neutral: stagger small', 'text-amber-400'] : ['Headwind: hold off', 'text-rose-400']);
 
@@ -1673,6 +1684,7 @@
     $('verdict-headline').textContent = c >= 3 ? 'High-Conviction Buy — Deploy Core & Momentum Tranches' : c <= -2 ? 'Defensive Mode — Macro Headwinds Dominate Price Discovery' : 'Staggered Tranche Accumulation (SIP) — Wait for Confirmation';
     $('verdict-body').textContent = `${NM()} is ${Math.abs(d.dd).toFixed(1)}% below its ${d.athDate} high. Real yield ${state.tips.toFixed(2)}%, Fed path ${rd('fomc_cut_prob')}, COT net ${rd('cot_net')}, USD/INR ₹${state.usdinr.toFixed(2)}. ` + (c <= -2 ? 'Rising real yields and a firm dollar are the main drag: keep to small tranches until they stop rising.' : c >= 3 ? 'Macro, positioning and technicals line up: deploy core tranches and add on dips.' : 'Signals are mixed: split the allocation into tranches and add only on confirmation.') + (ev ? ` Next FOMC decision: ${ev.decision}.` : '');
     $('verdict-tranche').textContent = c >= 3 ? '70% – 90%' : c <= -2 ? '10% – 20%' : '35% – 50%';
+    { const cv = sc.cov; $('verdict-body').textContent += ` Coverage: ${cv.n} of ${cv.total} indicators counted (${cv.bull} bullish, ${cv.bear} bearish). Confidence: ${cv.conf}.`; if (cv.conf === 'Low') $('verdict-headline').textContent += ' (low confidence)'; }
     const lo = Math.max(d.xauLo, d.xau - 2 * d.atrW), hi = d.xau - 0.5 * d.atrW;
     $('verdict-xau-zone').textContent = `$${fmt(lo, dec)}–$${fmt(hi, dec)}`; $('verdict-xau-zone').previousElementSibling.textContent = 'PULLBACK ZONE (½–2 WEEKLY ATR)';
     $('verdict-mcx-zone').textContent = `₹${(calculateIndiaParity(lo).mcxFutures10g / 1e5).toFixed(2)}L–₹${(calculateIndiaParity(hi).mcxFutures10g / 1e5).toFixed(2)}L`; $('verdict-mcx-zone').previousElementSibling.textContent = 'MCX EQUIVALENT';
@@ -1698,20 +1710,21 @@
       trajectoryChart.data.datasets[0].label = `${sil ? 'XAG' : 'XAU'}/USD ($/oz)`; trajectoryChart.data.datasets[1].label = `MCX ${NM()} (₹k/${sil ? 'kg' : '10g'})`;
       trajectoryChart.update();
     }
-    strip(d); relabel();
+    strip(d, sc); relabel();
   }
   const _rd = window.renderDashboard;
   window.renderDashboard = function () { _rd(); if (D[M]) post(); };
 
   // ---- injected control strip ----
   const cell = (t, v, s) => `<div class="px-3 py-2 rounded-lg bg-slate-950/70 border border-slate-800"><div class="text-[10px] font-mono text-slate-400">${t}</div><div class="font-mono font-bold text-white text-sm mt-0.5">${v}</div><div class="text-[10px] font-mono text-slate-500">${s}</div></div>`;
-  function strip(d) {
+  function strip(d, sc) {
     const sil = M === 'silver';
     $('ef-scores').innerHTML = ['gold', 'silver'].map((mt) => {
       if (!D[mt]) return '';
-      const e = entryOf(compositeOf(buildInds(mt))), b = band(e); ENTRY[mt] = e;
-      return `<button data-m="${mt}" class="ef-sc text-left px-4 py-2 rounded-xl border ${mt === M ? 'border-amber-400 bg-amber-500/10' : 'border-slate-700 bg-slate-950/60'}"><div class="text-[10px] font-mono text-slate-400">${mt.toUpperCase()} ENTRY SCORE</div><div class="flex items-baseline gap-2"><span class="text-2xl font-mono font-extrabold ${b[1]}">${e}</span><span class="text-[11px] text-slate-300">/100 · ${b[0]}</span></div></button>`;
+      const r = scoreInds(buildInds(mt), state.fedSpeakers), e = entryOf(r.compositeScore), b = band(e), cv = r.cov; ENTRY[mt] = e; STATS[mt] = cv;
+      return `<button data-m="${mt}" class="ef-sc text-left px-4 py-2 rounded-xl border ${mt === M ? 'border-amber-400 bg-amber-500/10' : 'border-slate-700 bg-slate-950/60'}"><div class="text-[10px] font-mono text-slate-400">${mt.toUpperCase()} ENTRY SCORE</div><div class="flex items-baseline gap-2"><span class="text-2xl font-mono font-extrabold ${b[1]}">${e}</span><span class="text-[11px] text-slate-300">/100 · ${b[0]}</span></div><div class="text-[10px] font-mono mt-0.5 ${cv.conf === 'High' ? 'text-emerald-400' : cv.conf === 'Low' ? 'text-rose-400' : 'text-amber-400'}">${cv.n}/${cv.total} counted · ${cv.bull}▲ ${cv.bear}▼ ${cv.flat}● · ${cv.conf} confidence</div></button>`;
     }).join('');
+    planRender(d, sc);
     $('ef-tech').innerHTML = cell('GOLD / SILVER RATIO', d.gsr ? d.gsr.toFixed(1) : 'n/a', d.gsr ? (d.gsr > 85 ? 'Silver cheap vs gold (norm ~80)' : d.gsr < 70 ? 'Silver rich vs gold (norm ~80)' : 'Normal range (norm ~80)') : 'feed unavailable')
       + cell((sil ? 'SILVERBEES' : 'GOLDBEES') + ' ETF (NSE)', d.etf ? '₹' + d.etf.price.toFixed(2) : 'n/a', d.etf ? `${sgn(d.etf.chg, 2)}% today` : 'feed unavailable')
       + cell('50-DAY AVERAGE', '$' + fmt(d.m50, sil ? 2 : 0), `Price ${sgn((d.xau / d.m50 - 1) * 100)}% vs 50DMA`)
@@ -1749,14 +1762,16 @@
     const ctrl = document.querySelector('header .flex.flex-wrap.items-center.gap-2');
     if (ctrl) ctrl.insertAdjacentHTML('afterbegin', '<div class="inline-flex rounded-lg overflow-hidden border border-slate-700 text-xs font-mono font-semibold"><button id="ef-mg" class="px-3 py-1.5">Gold</button><button id="ef-ms" class="px-3 py-1.5">Silver</button></div>');
     const sec = document.createElement('section'); sec.id = 'ef-live'; sec.className = 'rounded-2xl bg-slate-900/95 border border-slate-800 p-4 space-y-3';
-    sec.innerHTML = '<div id="ef-banner" class="hidden cursor-pointer px-3 py-2 rounded-lg bg-amber-500/20 border border-amber-500/40 text-amber-200 text-xs font-mono"></div><div class="flex flex-wrap items-center gap-3"><div id="ef-scores" class="flex flex-wrap gap-3"></div><div class="ml-auto flex flex-wrap items-center gap-2"><label class="text-[11px] font-mono text-slate-400">Refresh <select id="ef-refresh" class="bg-slate-950 border border-slate-700 rounded px-1 py-1 text-xs font-mono text-white"><option value="30">30 s</option><option value="60">1 min</option><option value="120">2 min</option><option value="300">5 min</option><option value="600">10 min</option></select></label><span id="ef-td-note" class="text-[10px] font-mono text-slate-500"></span><button id="ef-flags" class="text-xs font-mono px-3 py-1.5 rounded-lg border border-slate-700 bg-slate-950/60"></button></div></div><div id="ef-tech" class="grid grid-cols-2 lg:grid-cols-4 gap-2"></div><div class="rounded-lg border border-slate-800 p-2"><label class="flex items-center gap-2 text-[11px] font-mono text-slate-300 cursor-pointer"><input type="checkbox" id="ef-tv-on" class="accent-amber-500"> Show TradingView reference quote (display only; the calculations use the feed above)</label><div id="ef-tv" class="mt-1"></div></div><div class="grid lg:grid-cols-3 gap-3"><div id="ef-local" class="rounded-lg border border-slate-800 p-3"></div><div id="ef-retail" class="rounded-lg border border-slate-800 p-3"></div><div id="ef-alert" class="rounded-lg border border-slate-800 p-3"></div></div><details id="ef-manual" class="rounded-lg border border-slate-800 p-3"><summary class="cursor-pointer text-xs font-mono text-slate-300">Manual inputs you feed yourself (flags show what is due or stale)</summary><div id="ef-manual-body" class="mt-2 overflow-x-auto"></div></details>';
+    sec.innerHTML = '<div id="ef-banner" class="hidden cursor-pointer px-3 py-2 rounded-lg bg-amber-500/20 border border-amber-500/40 text-amber-200 text-xs font-mono"></div><div class="flex flex-wrap items-center gap-3"><div id="ef-scores" class="flex flex-wrap gap-3"></div><div class="ml-auto flex flex-wrap items-center gap-2"><label class="text-[11px] font-mono text-slate-400">Refresh <select id="ef-refresh" class="bg-slate-950 border border-slate-700 rounded px-1 py-1 text-xs font-mono text-white"><option value="30">30 s</option><option value="60">1 min</option><option value="120">2 min</option><option value="300">5 min</option><option value="600">10 min</option></select></label><span id="ef-td-note" class="text-[10px] font-mono text-slate-500"></span><button id="ef-flags" class="text-xs font-mono px-3 py-1.5 rounded-lg border border-slate-700 bg-slate-950/60"></button></div></div><div id="ef-tech" class="grid grid-cols-2 lg:grid-cols-4 gap-2"></div><div class="rounded-lg border border-slate-800 p-2"><label class="flex items-center gap-2 text-[11px] font-mono text-slate-300 cursor-pointer"><input type="checkbox" id="ef-tv-on" class="accent-amber-500"> Show TradingView reference quote (display only; the calculations use the feed above)</label><div id="ef-tv" class="mt-1"></div></div><details id="ef-plan" open class="rounded-lg border border-slate-800 p-3"><summary class="cursor-pointer text-xs font-mono text-slate-300">Tranche planner: turns the score, confidence and pullback zone into a buying plan</summary><div class="mt-2 flex flex-wrap items-end gap-3 text-xs font-mono"><label class="text-slate-400">Budget ₹<br><input id="ef-plan-budget" type="number" min="0" class="w-32 bg-slate-950 border border-slate-700 rounded px-2 py-1 text-white"></label><label class="text-slate-400">Tranches<br><input id="ef-plan-n" type="number" min="1" max="12" class="w-16 bg-slate-950 border border-slate-700 rounded px-2 py-1 text-white"></label><label class="text-slate-400">Over weeks<br><input id="ef-plan-w" type="number" min="1" max="52" class="w-16 bg-slate-950 border border-slate-700 rounded px-2 py-1 text-white"></label><button id="ef-plan-lock" class="px-3 py-1 rounded bg-amber-500 text-slate-950 font-bold">Lock plan</button><button id="ef-plan-reset" class="px-3 py-1 rounded bg-slate-700 text-white">Unlock</button></div><div id="ef-plan-out" class="mt-2 overflow-x-auto"></div></details><div class="grid lg:grid-cols-3 gap-3"><div id="ef-local" class="rounded-lg border border-slate-800 p-3"></div><div id="ef-retail" class="rounded-lg border border-slate-800 p-3"></div><div id="ef-alert" class="rounded-lg border border-slate-800 p-3"></div></div><details id="ef-manual" class="rounded-lg border border-slate-800 p-3"><summary class="cursor-pointer text-xs font-mono text-slate-300">Manual inputs you feed yourself (flags show what is due or stale)</summary><div id="ef-manual-body" class="mt-2 overflow-x-auto"></div></details>';
     document.querySelector('main').prepend(sec);
-    manualHTML(); styleToggle(); tv(); $('ef-refresh').value = String(REFRESH); tdNote();
+    manualHTML(); styleToggle(); tv(); $('ef-refresh').value = String(REFRESH); tdNote(); planFields();
     document.addEventListener('click', (ev) => {
       const t = ev.target.closest('button, #ef-banner'); if (!t) return;
       if (t.id === 'ef-mg') setMode('gold'); else if (t.id === 'ef-ms') setMode('silver');
       else if (t.classList.contains('ef-sc')) setMode(t.dataset.m);
       else if (t.id === 'ef-banner') t.classList.add('hidden');
+      else if (t.id === 'ef-plan-lock') { const p = planOf(); if (!(p.budget > 0) || !D[M]) return; const r = planCalc(D[M], calculateEdgeFinderScores(), p); p.locked = { created: new Date().toISOString().slice(0, 10), xau0: D[M].xau, share: r.share, rows: r.rows }; planSave(p); refreshPlan(); }
+      else if (t.id === 'ef-plan-reset') { const p = planOf(); delete p.locked; planSave(p); refreshPlan(); }
       else if (t.id === 'ef-flags') { const dt = $('ef-manual'); dt.open = !dt.open; if (dt.open) dt.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
       else if (t.dataset.save) {
         const id = t.dataset.save, def = MAN.find((x) => x.id === id), man = ls.get('ef_manual', {}), r = document.querySelector(`[data-r="${id}"]`).value.trim(), s = document.querySelector(`[data-s="${id}"]`).value;
@@ -1777,6 +1792,8 @@
       }
     });
     document.addEventListener('change', (ev) => {
+      if (/^ef-plan-(budget|n|w)$/.test(ev.target.id)) { planSave({ budget: +$('ef-plan-budget').value || 0, n: +$('ef-plan-n').value || 4, weeks: +$('ef-plan-w').value || 12 }); refreshPlan(); }
+      if (ev.target.dataset && ev.target.dataset.done != null) { const p = planOf(); if (p.locked) { p.locked.rows[+ev.target.dataset.done].done = ev.target.checked; planSave(p); refreshPlan(); } }
       if (ev.target.id === 'ef-refresh') { REFRESH = +ev.target.value; ls.set('ef_refresh', REFRESH); schedule(); tdNote(); }
       if (ev.target.id === 'ef-tv-on') { ls.set('ef_tv', ev.target.checked); tv(); } if (ev.target.id === 'ef-thr') { const A = ls.get('ef_alert', { on: false, thr: 56 }); A.thr = +ev.target.value || 56; ls.set('ef_alert', A); } });
   }
@@ -1791,11 +1808,35 @@
     sc.text = JSON.stringify({ symbol: M === 'silver' ? 'FX_IDC:XAGUSD' : 'FX_IDC:XAUUSD', width: '100%', colorTheme: 'dark', isTransparent: true, locale: 'en' });
     w.appendChild(sc); box.appendChild(w);
   }
+  const planOf = () => ls.get('ef_plan', {})[M] || {};
+  const planSave = (p) => { const o = ls.get('ef_plan', {}); o[M] = p; ls.set('ef_plan', o); };
+  function planFields() { const p = planOf(); $('ef-plan-budget').value = p.budget || ''; $('ef-plan-n').value = p.n || 4; $('ef-plan-w').value = p.weeks || 12; }
+  function planCalc(d, sc, p) {  // price OR date, whichever comes first; starter share follows the score and is capped when confidence is low
+    const n = Math.max(1, Math.min(12, Math.round(p.n || 4))), weeks = Math.max(1, Math.min(52, Math.round(p.weeks || 12))), c = sc.compositeScore;
+    const lo = Math.max(d.xauLo, d.xau - 2 * d.atrW), hi = d.xau - 0.5 * d.atrW;
+    let share = n === 1 ? 1 : c >= 3 ? 0.8 : c <= -2 ? 0.15 : 0.4; if (sc.cov.conf === 'Low' && n > 1) share = Math.min(share, 0.25);
+    const now = Math.round(p.budget * share), rest = n > 1 ? (p.budget - now) / (n - 1) : 0;
+    return { share, rows: Array.from({ length: n }, (_, k) => ({ level: k === 0 ? null : n - 1 === 1 ? hi : hi - ((hi - lo) * (k - 1)) / (n - 2), due: k === 0 ? 'now' : new Date(Date.now() + Math.round((weeks * 7 * k) / (n - 1)) * 864e5).toISOString().slice(0, 10), amt: k === 0 ? now : Math.round(rest), done: false })) };
+  }
+  function planRender(d, sc) {
+    const out = $('ef-plan-out'), p = planOf();
+    if (!(p.budget > 0)) { out.innerHTML = '<div class="text-[11px] text-slate-400">Enter a budget to see the plan. Lock it to keep the price levels and dates fixed while the market moves. Changing the fields unlocks it.</div>'; return; }
+    const sil = M === 'silver', dec = sil ? 2 : 0, par = calculateIndiaParity(), live = planCalc(d, sc, p), lk = p.locked, rows = lk ? lk.rows : live.rows, share = lk ? lk.share : live.share;
+    const rt = ls.get('ef_retail', {})[M], base = rt && ageD(rt.updated) <= 2 ? rt.v * 1.03 : par.retail24k10g / UNIT(), today = new Date().toISOString().slice(0, 10), c = sc.compositeScore;
+    const body = rows.map((r, k) => {
+      const px = r.level == null ? d.xau : r.level, g = r.amt / (base * (px / d.xau));
+      const st = r.done ? 'Done ✓' : k === 0 ? 'Buy now' : d.xau <= r.level ? '<span class="text-emerald-400">Price level hit</span>' : r.due <= today ? '<span class="text-amber-400">Date reached</span>' : 'Waiting';
+      return `<tr class="border-t border-slate-800"><td class="py-1.5 pr-3">${k + 1}</td><td class="pr-3">${r.level == null ? `Now, about $${fmt(d.xau, dec)}` : `${NM()} ≤ $${fmt(r.level, dec)} (≈ MCX ₹${fmt(calculateIndiaParity(r.level).mcxFutures10g)}) or by ${r.due}`}</td><td class="pr-3">₹${fmt(r.amt)}</td><td class="pr-3">≈ ${g.toFixed(sil ? 1 : 2)} g</td><td>${lk ? `<label class="cursor-pointer"><input type="checkbox" data-done="${k}" ${r.done ? 'checked' : ''}> ${st}</label>` : st}</td></tr>`;
+    }).join('');
+    out.innerHTML = `<div class="text-[11px] text-slate-300 mb-1">Starter share <b>${Math.round(share * 100)}%</b> of the budget (${c >= 3 ? 'strong score' : c <= -2 ? 'headwind' : 'mixed score'}${sc.cov.conf === 'Low' && rows.length > 1 ? ', capped at 25% because confidence is low' : ''}). ${lk ? `Locked on ${lk.created} at $${fmt(lk.xau0, dec)}.` : 'Live plan: levels move with the price. Lock it to freeze them.'}</div><table class="w-full text-left text-xs font-mono"><thead><tr class="text-[10px] text-slate-400"><th>#</th><th>Buy when (price or date, whichever comes first)</th><th>Amount</th><th>Approx. weight</th><th>Status</th></tr></thead><tbody>${body}</tbody></table><div class="text-[10px] text-slate-500 mt-1">Weights use today's city retail rate if you entered it, otherwise import parity + GST + your spread; making charges are not included. A planning aid, not advice.</div>`;
+  }
+  const refreshPlan = () => { if (D[M]) planRender(D[M], calculateEdgeFinderScores()); };
+  const mktClosed = (t = new Date()) => { const dd = t.getUTCDay(), h = t.getUTCHours(); return dd === 6 || (dd === 5 && h >= 22) || (dd === 0 && h < 22); };
   const tdNote = () => { $('ef-td-note').textContent = `≈ ${Math.round(86400 / REFRESH)} Twelve Data calls/day if left open 24 h (free limit 800); paused while the tab is hidden`; };
   function styleToggle() {
     [['ef-mg', 'gold'], ['ef-ms', 'silver']].forEach(([id, m]) => { const b = $(id); if (b) b.className = 'px-3 py-1.5 ' + (m === M ? 'bg-amber-500 text-slate-950' : 'bg-slate-900 text-slate-300 hover:bg-slate-800'); });
   }
-  function setMode(m) { if (m === M) return; M = m; location.hash = m === 'silver' ? 'silver' : ''; styleToggle(); tv(); manualHTML(); if (D[M]) apply(); sync(); }
+  function setMode(m) { if (m === M) return; M = m; location.hash = m === 'silver' ? 'silver' : ''; styleToggle(); tv(); manualHTML(); planFields(); if (D[M]) apply(); sync(); }
 
   // ---- data sync ----
   function configUI(d) {
@@ -1820,11 +1861,11 @@
     { const lb = ls.get('ef_local', {})[M]; if (lb && lb.b != null && ageD(lb.updated) <= 2) state.basis = Math.round(lb.b); }
     configUI(d);
     const src = (D.gold || d).speakers || [];
-    src.forEach((u) => { const s = state.fedSpeakers.find((x) => x.id === u.id); if (s) { s.score = u.score; s.quote = '“' + u.quote + '” (' + u.date + ')'; } });
+    state.fedSpeakers.forEach((sp) => { const u = src.find((x) => x.id === sp.id); if (u) { sp.score = u.score; sp.quote = '“' + u.quote + '” (' + u.date + ')'; sp.na = false; } else { sp.score = 0; sp.quote = '“No headline in the last 14 days (Fed blackout or feed gap).”'; sp.na = true; } });
     state.indicators = buildInds(M);
     { const sig = M + (d.ind || []).map((i) => i.id).join(','); if (sig !== lastSig) { lastSig = sig; manualHTML(); } }
     renderDashboard();
-    ['gold', 'silver'].forEach((mt) => { if (D[mt]) ENTRY[mt] = entryOf(compositeOf(buildInds(mt))); });
+    ['gold', 'silver'].forEach((mt) => { if (D[mt]) { const r = scoreInds(buildInds(mt), state.fedSpeakers); ENTRY[mt] = entryOf(r.compositeScore); STATS[mt] = r.cov; } });
   }
   function badge(msg, ok) {
     const s = [...document.querySelectorAll('header span')].find((x) => /Anchor|LIVE|Feed/.test(x.textContent));
@@ -1837,7 +1878,7 @@
       const errs = got.filter((g) => g.err).map((g) => g.err);
       if (!D[M]) throw new Error(errs[0] || 'no data');
       apply(); alerts(); lastOk = Date.now();
-      badge('LIVE ' + new Date(D[M].ts).toLocaleTimeString() + (errs.length ? ' · partial: ' + errs.join(', ') : '') + (D[M].fred ? '' : ' · no FRED key') + (/^Spot/.test(D[M].src || '') ? '' : ' · price: futures fallback') + (D[M].priceTime && D[M].ts - D[M].priceTime > 180000 ? ` · price ${Math.round((D[M].ts - D[M].priceTime) / 60000)}m old` : ''), !errs.length);
+      badge('LIVE ' + new Date(D[M].ts).toLocaleTimeString() + (errs.length ? ' · partial: ' + errs.join(', ') : '') + (D[M].fred ? '' : ' · no FRED key') + (/^Spot/.test(D[M].src || '') ? '' : ' · price: futures fallback') + (mktClosed() ? ' · market closed (weekend)' : D[M].priceTime && D[M].ts - D[M].priceTime > 180000 ? ` · price ${Math.round((D[M].ts - D[M].priceTime) / 60000)}m old` : ''), !errs.length);
     } catch (e) { badge('Feed error: ' + e.message, false); }
   }
   const _uc = window.updateCalculator;
